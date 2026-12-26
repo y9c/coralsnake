@@ -49,26 +49,14 @@ def read_gtf(gtf_file, is_gff=False, keep_annotation=False):
             continue
         if feature_type not in ["exon", "start_codon", "stop_codon"]:
             continue
-        if (
-            "gene_id" in d
-            and "transcript_id" in d
-            and ("exon_number" in d or "exon" in d)
-        ):
+        if "gene_id" in d and "transcript_id" in d:
             gene_id = d["gene_id"]
             transcript_id = d["transcript_id"]
-            exon_id = d["exon_number"] if "exon_number" in d else d["exon"]
-            if "gene_name" not in d and "gene" in d:
-                d["gene_name"] = d["gene"]
-        elif (
-            feature_type in ("start_codon", "stop_codon")
-            and "gene_id" in d
-            and "transcript_id" in d
-        ):
-            # Standard GTFs (Ensembl/GENCODE) carry no exon_number on codon
-            # lines; codon features only need gene_id + transcript_id.
-            gene_id = d["gene_id"]
-            transcript_id = d["transcript_id"]
-            exon_id = None
+            exon_id = d.get("exon_number") or d.get("exon")
+            if feature_type == "exon" and not exon_id:
+                # Coordinates identify unnumbered exons independent of row order.
+                # Transcript sorts spans by position and strand at export time.
+                exon_id = f"span:{row.start}-{row.end}"
             if "gene_name" not in d and "gene" in d:
                 d["gene_name"] = d["gene"]
         elif "Parent" in d and "ID" in d:

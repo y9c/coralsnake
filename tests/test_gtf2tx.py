@@ -184,3 +184,16 @@ class TestParseFile:
         assert Path(seq_out).exists()
         seq_content = Path(seq_out).read_text()
         assert seq_content.startswith(">")
+
+
+def test_unnumbered_exons_survive_prepare(tmp_path):
+    from coralsnake.gtf2tx import parse_file
+
+    source = tmp_path / "exons.gtf"
+    source.write_text("".join(
+        f'chr1\ttest\texon\t{start}\t{start + 9}\t.\t-\t.\tgene_id "g"; transcript_id "t";\n'
+        for start in (1, 101, 1)
+    ))
+    table = tmp_path / "ref.tsv"
+    parse_file(str(source), None, str(table))
+    assert table.read_text().splitlines()[1].split("\t")[4] == "101-110,1-10"
