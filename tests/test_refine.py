@@ -31,18 +31,17 @@ class TestFastaRefiner:
         fa.write_text(FASTA)
         mapper = tmp_path / "map.tsv"
         mapper.write_text("chr1\t1\nchr2\t2\nchrM\tMT\n")
-        prefix = refine_genome_references(
+        output = refine_genome_references(
             input_fasta=str(fa),
-            outdir=str(tmp_path),
-            name="test",
+            output=str(tmp_path / "test.gtf"),
             rename_mapper=str(mapper),
         )
-        out = Path(prefix + ".genome.fasta").read_text()
+        out = Path(output.removesuffix(".gtf") + ".genome.fasta").read_text()
         assert out.startswith(">1 chr1")  # renamed, original kept in the description
         assert ">2 chr2" in out and ">MT chrM" in out
         # faidx + sizes produced without external samtools
-        assert Path(prefix + ".genome.fasta.fai").exists()
-        sizes = Path(prefix + ".genome.sizes").read_text()
+        assert Path(output.removesuffix(".gtf") + ".genome.fasta.fai").exists()
+        sizes = Path(output.removesuffix(".gtf") + ".genome.sizes").read_text()
         assert "1\t100" in sizes and "2\t200" in sizes
 
     def test_seqname_pattern_filter(self, tmp_path):
@@ -50,24 +49,23 @@ class TestFastaRefiner:
 
         fa = tmp_path / "in.fa"
         fa.write_text(FASTA)
-        prefix = refine_genome_references(
+        output = refine_genome_references(
             input_fasta=str(fa),
-            outdir=str(tmp_path),
-            name="test",
+            output=str(tmp_path / "test.gtf"),
             seqname_pattern=r"^chr[12]$",
         )
-        out = Path(prefix + ".genome.fasta").read_text()
+        out = Path(output.removesuffix(".gtf") + ".genome.fasta").read_text()
         assert ">chr1" in out and ">chr2" in out and "chrM" not in out
 
-    def test_default_name_is_not_empty(self, tmp_path):
-        """Default --outdir ./ must not produce hidden dotfile outputs."""
+    def test_explicit_output_name(self, tmp_path):
+        """The output stem determines the FASTA name."""
         from coralsnake.refine import refine_genome_references
 
         fa = tmp_path / "in.fa"
         fa.write_text(FASTA)
-        prefix = refine_genome_references(input_fasta=str(fa), outdir=str(tmp_path))
-        assert os.path.basename(prefix) != ""
-        assert Path(prefix + ".genome.fasta").exists()
+        output = refine_genome_references(input_fasta=str(fa), output=str(tmp_path / "chosen.gtf"))
+        assert os.path.basename(output) == "chosen.gtf"
+        assert Path(output.removesuffix(".gtf") + ".genome.fasta").exists()
 
 
 class TestGtfRefiner:
@@ -78,10 +76,10 @@ class TestGtfRefiner:
 
         gtf = tmp_path / "in.gtf"
         gtf.write_text(_gtf())
-        prefix = refine_genome_references(
-            input_gtf=str(gtf), outdir=str(tmp_path), name="test"
+        output = refine_genome_references(
+            input_gtf=str(gtf), output=str(tmp_path / "test.annotation.gtf")
         )
-        out = Path(prefix + ".annotation.gtf").read_text()
+        out = Path(output).read_text()
         for feature in (
             "gene",
             "transcript",
@@ -104,10 +102,10 @@ class TestGtfRefiner:
             'chr1\tens\texon\t100\t150\t.\t+\t.\tgene_id "g1"; transcript_id "t1";\n'
             'chr1\tens\texon\t200\t250\t.\t+\t.\tgene_id "g1"; transcript_id "t1";\n'
         )
-        prefix = refine_genome_references(
-            input_gtf=str(gtf), outdir=str(tmp_path), name="test"
+        output = refine_genome_references(
+            input_gtf=str(gtf), output=str(tmp_path / "test.annotation.gtf")
         )
-        out = Path(prefix + ".annotation.gtf").read_text()
+        out = Path(output).read_text()
         assert "\tgene\t" in out and "\ttranscript\t" in out
 
     def test_cds_without_matching_exon_is_skipped_not_crash(self, tmp_path):
@@ -119,11 +117,12 @@ class TestGtfRefiner:
             'chr1\tens\texon\t100\t150\t.\t+\t.\tgene_id "g1"; transcript_id "t1";\n'
             'chr1\tens\tCDS\t200\t250\t.\t+\t0\tgene_id "g1"; transcript_id "t1";\n'
         )
-        prefix = refine_genome_references(
-            input_gtf=str(gtf), outdir=str(tmp_path), name="test"
+        output = refine_genome_references(
+            input_gtf=str(gtf), output=str(tmp_path / "test.annotation.gtf"),
+            skip_file=str(tmp_path / "test.skip.gtf")
         )
-        out = Path(prefix + ".annotation.gtf").read_text()
-        skip = Path(prefix + ".skip.gtf").read_text()
+        out = Path(output).read_text()
+        skip = (tmp_path / "test.skip.gtf").read_text()
         assert "g1" not in out  # the bad gene is dropped from the main GTF
         assert "g1" in skip  # ... and moved to the skip file, no crash
 
@@ -135,10 +134,10 @@ class TestGtfRefiner:
         gtf.write_text(
             'chr1\tens\texon\t100\t150\t.\t+\t.\tgene_id "g1"; transcript_id "t1"\n'
         )
-        prefix = refine_genome_references(
-            input_gtf=str(gtf), outdir=str(tmp_path), name="test"
+        output = refine_genome_references(
+            input_gtf=str(gtf), output=str(tmp_path / "test.annotation.gtf")
         )
-        assert "g1" in Path(prefix + ".annotation.gtf").read_text()
+        assert "g1" in Path(output).read_text()
 
     def test_duplicate_gene_name_is_renamed(self, tmp_path):
         from coralsnake.refine import refine_genome_references
@@ -148,10 +147,10 @@ class TestGtfRefiner:
             'transcript_id "t1"', 'transcript_id "t2"'
         )
         gtf.write_text(two)
-        prefix = refine_genome_references(
-            input_gtf=str(gtf), outdir=str(tmp_path), name="test"
+        output = refine_genome_references(
+            input_gtf=str(gtf), output=str(tmp_path / "test.annotation.gtf")
         )
-        out = Path(prefix + ".annotation.gtf").read_text()
+        out = Path(output).read_text()
         assert 'gene_name "Foo_g2"' in out  # duplicate name disambiguated
 
     def test_gencode_biotype_feeds_prepare(self, tmp_path):
@@ -171,16 +170,16 @@ class TestGtfRefiner:
 
         gtf = tmp_path / "in.gtf"
         gtf.write_text(gencode())
-        prefix = refine_genome_references(
-            input_gtf=str(gtf), outdir=str(tmp_path), name="test"
+        output = refine_genome_references(
+            input_gtf=str(gtf), output=str(tmp_path / "test.annotation.gtf")
         )
-        out_gtf = Path(prefix + ".annotation.gtf").read_text()
+        out_gtf = Path(output).read_text()
         assert 'gene_biotype "protein_coding"' in out_gtf
         assert 'transcript_biotype "protein_coding"' in out_gtf
 
         prepared = tmp_path / "prepared.tsv"
         parse_file(
-            prefix + ".annotation.gtf",
+            output,
             None,
             str(prepared),
             with_biotype=True,
@@ -208,16 +207,16 @@ class TestGtfRefiner:
         )
         gtf = tmp_path / "in.gtf"
         gtf.write_text(two)
-        prefix = refine_genome_references(
-            input_gtf=str(gtf), outdir=str(tmp_path), name="test"
+        output = refine_genome_references(
+            input_gtf=str(gtf), output=str(tmp_path / "test.annotation.gtf")
         )
-        out = Path(prefix + ".annotation.gtf").read_text()
+        out = Path(output).read_text()
         # the longer transcript is canonical and tagged
         assert 'transcript_id "t1";' in out and 'is_canonical "True"' in out
         assert 'tag "Ensembl_canonical"' in out
         # ... and prepare reports it first (1 row per gene)
         prepared = tmp_path / "prepared.tsv"
-        parse_file(prefix + ".annotation.gtf", None, str(prepared))
+        parse_file(output, None, str(prepared))
         rows = prepared.read_text().strip().split("\n")
         assert rows[1].startswith("g1\tt1\t")
 
@@ -235,11 +234,11 @@ class TestTableLiftoverIntegration:
 
         gtf = tmp_path / "in.gtf"
         gtf.write_text(_gtf1_gene())
-        prefix = refine_genome_references(
-            input_gtf=str(gtf), outdir=str(tmp_path), name="test"
+        output = refine_genome_references(
+            input_gtf=str(gtf), output=str(tmp_path / "test.annotation.gtf")
         )
         table = tmp_path / "prepared.tsv"
-        parse_file(prefix + ".annotation.gtf", None, str(table))
+        parse_file(output, None, str(table))
 
         # t2g: (gene, 1-based tx pos) -> (GenomeChrom, GenomePos)
         t2g_in = tmp_path / "t2g.tsv"
@@ -277,3 +276,15 @@ class TestRefineCli:
         res = CliRunner().invoke(cli, ["refine", "-o", "outdir"])
         assert res.exit_code != 0
         assert "Nothing to refine" in res.output
+
+
+def test_bgzip_output_is_queryable(tmp_path):
+    import pysam
+    from coralsnake.refine import refine_genome_references
+
+    source = tmp_path / "input.gtf"
+    source.write_text(_gtf())
+    output = tmp_path / "sorted.gtf.gz"
+    refine_genome_references(input_gtf=str(source), output=str(output))
+    with pysam.TabixFile(str(output)) as table:
+        assert any("\texon\t" in line for line in table.fetch("chr1", 99, 150))

@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Restore GTF parsing with Polars 1.33 and the supported 1.30 API.
+- Fix MD tag reversal in the compiled liftover extension on Python 3.12.
+- Avoid redundant header and chunk copies in transcript-to-genome liftover.
+- Exercise the current refine output paths and tabix queries in tests.
+
 ### Added
 - **`coralsnake qc`** — RNA-seq quality control from a genome-aligned BAM + a
   gene annotation, porting the *core* of rnaseqc 2 (getzlab): mapping / unique /

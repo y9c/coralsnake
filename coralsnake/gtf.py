@@ -64,7 +64,9 @@ def prepare_exon_ref(gtf_file: str) -> pl.DataFrame:
                 )
             )
         )
-        .explode("attribute", empty_as_null=False)
+        # Polars 1.30–1.33 lack empty_as_null. The key filter below
+        # also removes the null row produced by an empty attribute list.
+        .explode("attribute")
         .unnest("attribute")
         .filter(
             pl.col("attribute_key").is_in(

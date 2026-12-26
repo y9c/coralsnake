@@ -289,9 +289,8 @@ def convert_bam(
 
     with pysam.AlignmentFile(input_bam, "rb") as in_bam:
         transcript_header_dict = in_bam.header.to_dict()
-        new_header = in_bam.header.to_dict()
-        if "HD" not in new_header:
-            new_header["HD"] = {"VN": "1.4"}
+        new_header = transcript_header_dict.copy()
+        new_header["HD"] = transcript_header_dict.get("HD", {"VN": "1.4"}).copy()
         # mark as unsorted
         new_header["HD"]["SO"] = "unsorted"
         new_header["SQ"] = [
@@ -332,7 +331,7 @@ def convert_bam(
                     for align in track(in_bam, description="Processing..."):
                         chunk.append(align.to_string())
                         if len(chunk) >= chunk_size:
-                            futures.append(executor.submit(_process_chunk, list(chunk)))
+                            futures.append(executor.submit(_process_chunk, chunk))
                             chunk = []
 
                             # Drain results if queue is full
