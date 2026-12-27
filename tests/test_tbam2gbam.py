@@ -5,6 +5,9 @@ import pytest
 
 from coralsnake.tbam2gbam import (
     flip_flag,
+    parse_alignment,
+    project_group,
+    transcript_lookup,
     remap_to_genome,
     reverse_md,
     transcript_to_genome,
@@ -210,6 +213,51 @@ class TestRemapToGenome:
         assert r.reference_start == 1010
         assert r.flag == 0
 
+    def test_projection_tags_and_padding(self):
+        a = self._make_align("TX1", 45, "5M2P5M")
+        a.set_tag("XS", "+", value_type="A")
+        a.set_tag("MC", "8M")
+        r = remap_to_genome(a, self._genome_header(), self._plus_tx(), None)
+        assert r.cigarstring == "5M2P950N5M"
+        assert r.get_tag("TX") == "TX1,+45,5M2P5M"
+        assert r.get_tag("GX") == "G1"
+        assert r.get_tag("XS", with_value_type=True) == ("+", "A")
+        assert not r.has_tag("MC")
+
+    def test_out_of_range_is_unmapped(self):
+        a = self._make_align("TX1", 95, "10M", flag=99)
+        a.set_tag("RX", "ACGT")
+        r = parse_alignment(a, {"TX1": self._plus_tx()}, self._genome_header())
+        assert r.is_unmapped and r.mate_is_unmapped and not r.is_proper_pair
+        assert r.reference_id == -1 and r.cigarstring is None and r.mapping_quality == 0
+        assert r.get_tag("RX") == "ACGT" and not r.has_tag("MD")
+
+    def test_negative_mate_uses_mate_cigar(self):
+        a = self._make_align("TX2", 10, "10M", flag=99)
+        a.next_reference_id = a.reference_id
+        a.next_reference_start = 45
+        a.set_tag("MC", "10M2I10M")
+        tx = self._minus_tx()
+        r = remap_to_genome(a, self._genome_header(), tx, tx)
+        assert r.next_reference_start == 1035 and not r.has_tag("MC")
+
+    def test_negative_unequal_pair(self):
+        a = self._make_align("TX2", 10, "10M", flag=99)
+        b = self._make_align("TX2", 45, "20M", flag=147, seq="A" * 20, md="20")
+        for read, mate in [(a, b), (b, a)]:
+            read.next_reference_id = mate.reference_id
+            read.next_reference_start = mate.reference_start
+        x, y = project_group([a, b], {"TX2": self._minus_tx()}, self._genome_header())
+        assert (x.reference_start, y.reference_start) == (2030, 1035)
+        assert (x.next_reference_start, y.next_reference_start) == (1035, 2030)
+        assert (x.template_length, y.template_length) == (-1005, 1005)
+
+    def test_transcript_id_wins_over_gene_alias(self):
+        a, b = self._plus_tx(), self._minus_tx()
+        assert transcript_lookup({"G1": {"TX1": a}, "TX1": {"TX2": b}})["TX1"] is a
+        with pytest.raises(ValueError, match="Ambiguous"):
+            transcript_lookup({"G1": {"TX1": a}, "G2": {"TX1": b}})
+
     def test_plus_intron(self):
         a = self._make_align("TX1", 45, "10M")
         r = remap_to_genome(a, self._genome_header(), self._plus_tx(), None)
@@ -269,7 +317,9 @@ class TestRemapToGenome:
         assert r.reference_start == 1045
         # no N op and no negative length; the read spans both overlapping exons
         assert all(op[1] >= 0 for op in ops)
-        assert all(op[0] != 3 for op in ops) or any(op[0] == 3 and op[1] > 0 for op in ops)
+        assert all(op[0] != 3 for op in ops) or any(
+            op[0] == 3 and op[1] > 0 for op in ops
+        )
 
     def test_overlapping_exons_forward_strand_cigar(self):
         a = self._make_align("TX3", 45, "10M")

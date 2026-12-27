@@ -111,7 +111,7 @@ def remap_to_genome(
     align: pysam.AlignedSegment,
     header: pysam.AlignmentHeader,
     transcript: Transcript,
-    next_transcript: Transcript,
+    next_transcript: Transcript | None,
 ) -> pysam.AlignedSegment:
     new_align = pysam.AlignedSegment(header=header)
     new_align.query_name = align.query_name
@@ -120,13 +120,30 @@ def remap_to_genome(
     if align.cigartuples is None:
         raise ValueError("CIGAR string is required")
 
-    for tag in align.get_tags():
-        if tag[0] in ("SA", "XA"):  # embed transcript coordinates -> stale here
-            continue
-        new_align.set_tag(*tag)
+    if align.reference_start < 0 or align.reference_end > transcript.length:
+        raise ValueError(
+            f"{align.query_name}: alignment exceeds {align.reference_name}"
+        )
+    if any(op == 3 for op, _ in align.cigartuples):
+        raise ValueError("Unexpected reference skip in transcript alignment")
+    stale = {"SA", "XA", "MC", "TX", "GX", "GN"}
+    for key, value, kind in align.get_tags(with_value_type=True):
+        if key not in stale:
+            new_align.set_tag(key, value, value_type=None if kind == "B" else kind)
+    strand = "-" if align.is_reverse else "+"
+    new_align.set_tag(
+        "TX",
+        f"{transcript.transcript_id},{strand}{align.reference_start},{align.cigarstring}",
+    )
+    if transcript.gene_id:
+        new_align.set_tag("GX", transcript.gene_id)
+    if transcript.gene_name:
+        new_align.set_tag("GN", transcript.gene_name)
     if transcript.strand == "-":
         new_align.flag = flip_flag(align.flag)
-        new_align.query_sequence = reverse_complement(align.query_sequence)
+        new_align.query_sequence = (
+            reverse_complement(align.query_sequence) if align.query_sequence else None
+        )
         new_align.query_qualities = (
             align.query_qualities[::-1] if align.query_qualities else None
         )
@@ -144,9 +161,10 @@ def remap_to_genome(
     new_align.reference_name = transcript.chrom
     if next_transcript is not None:
         new_align.next_reference_name = next_transcript.chrom
-        # Remap the mate coordinate as well (paired-end support). SAM stores
-        # only the mate's reference_start, so for a '-' transcript the mate's
-        # aligned length is approximated by this read's.
+        new_align.mate_is_reverse = align.mate_is_reverse ^ (
+            next_transcript.strand == "-"
+        )
+        # Without MC or a grouped mate, only the current span is available.
         try:
             if next_transcript.strand == "+":
                 mate_pos, _ = transcript_to_genome(
@@ -154,6 +172,11 @@ def remap_to_genome(
                 )
             else:
                 aln_len = align.reference_end - align.reference_start
+                if align.has_tag("MC") and align.get_tag("MC") != "*":
+                    mate = pysam.AlignedSegment()
+                    mate.reference_start = 0
+                    mate.cigarstring = align.get_tag("MC")
+                    aln_len = mate.reference_length or aln_len
                 mate_ref = next_transcript.length - (
                     align.next_reference_start + aln_len
                 )
@@ -166,7 +189,7 @@ def remap_to_genome(
 
     new_cigar = []
     for op, length in cigartuples:
-        if op in (0, 2, 6, 7, 8):  # M, D, P, =, X all consume the reference
+        if op in (0, 2, 7, 8):  # M, D, =, X consume the reference
             while length > 0:
                 current_exon = transcript.exons_forwards[exon_index]
                 exon_remaining = current_exon.end - genome_pos
@@ -190,14 +213,76 @@ def remap_to_genome(
                             genome_pos = max(genome_pos, next_exon.start)
                         exon_index += 1
                     else:
-                        break
-        else:  # Insertion or soft-clip
+                        raise ValueError("CIGAR extends beyond the last exon")
+        else:  # Insertion, clipping or padding
             new_cigar.append((op, length))
 
     new_align.cigartuples = new_cigar
+    if new_align.reference_end > header.get_reference_length(transcript.chrom):
+        raise ValueError(f"{align.query_name}: projection exceeds {transcript.chrom}")
     new_align.mapping_quality = align.mapping_quality
 
     return new_align
+
+
+def _set_mate(read, mate):
+    read.mate_is_unmapped = mate is None
+    read.mate_is_reverse = mate is not None and mate.is_reverse
+    read.next_reference_id = -1 if mate is None else mate.reference_id
+    read.next_reference_start = -1 if mate is None else mate.reference_start
+    read.template_length = 0
+    if mate is None or read.reference_id != mate.reference_id:
+        read.is_proper_pair = False
+        return
+    left = min(read.reference_start, mate.reference_start)
+    right = max(read.reference_end, mate.reference_end)
+    first = (read.reference_start, read.is_read2) < (
+        mate.reference_start,
+        mate.is_read2,
+    )
+    read.template_length = (right - left) * (1 if first else -1)
+
+
+def project_group(records, annotation, header):
+    """Project one query-name group, resolving mates by reciprocal coordinates."""
+    pairs = []
+    by_position = {}
+    for read in records:
+        if read.is_unmapped:
+            continue
+        tx = annotation.get(read.reference_name)
+        if tx is None:
+            raise ValueError(f"Missing annotation for {read.reference_name}")
+        mapped = remap_to_genome(read, header, tx, None)
+        if not read.is_paired:
+            yield mapped
+            continue
+        # HI can identify a mapping layer rather than a distinct hit.
+        here = (read.reference_id, read.reference_start)
+        there = (read.next_reference_id, read.next_reference_start)
+        key = (here, there, read.is_read1, read.is_secondary)
+        if not read.mate_is_unmapped:
+            by_position[key] = None if key in by_position else mapped
+        pairs.append(
+            (read, mapped, (there, here, not read.is_read1, read.is_secondary))
+        )
+    for read, mapped, mate_key in pairs:
+        _set_mate(mapped, None if read.mate_is_unmapped else by_position.get(mate_key))
+        yield mapped
+
+
+def _unmapped(align, header):
+    out = pysam.AlignedSegment(header)
+    out.query_name = align.query_name
+    out.flag = (align.flag & (1 | 64 | 128 | 256 | 512 | 1024 | 2048)) | 4
+    if align.is_paired:
+        out.mate_is_unmapped = True
+    out.query_sequence = align.get_forward_sequence()
+    out.query_qualities = align.get_forward_qualities()
+    for key, value, kind in align.get_tags(with_value_type=True):
+        if key in ("RG", "BC", "CB", "CR", "CY", "UB", "UR", "UY", "RX", "QX"):
+            out.set_tag(key, value, value_type=kind)
+    return out
 
 
 def parse_alignment(
@@ -210,11 +295,7 @@ def parse_alignment(
         or align.reference_name is None
         or align.reference_name not in annot
     ):
-        align.reference_id = -1
-        align.reference_start = -1
-        align.next_reference_id = -1
-        align.next_reference_start = -1
-        return align
+        return _unmapped(align, genome_header)
 
     transcript = annot[align.reference_name]
     if align.next_reference_name in annot:
@@ -226,11 +307,7 @@ def parse_alignment(
     except ValueError:
         # Malformed alignment (e.g. CIGAR extends past the reference end):
         # demote to unmapped instead of aborting the whole conversion.
-        align.reference_id = -1
-        align.reference_start = -1
-        align.next_reference_id = -1
-        align.next_reference_start = -1
-        return align
+        return _unmapped(align, genome_header)
     return new_align
 
 
@@ -240,25 +317,24 @@ _WORKER_GENOME_HEADER = None
 _WORKER_TRANSCRIPT_HEADER = None
 
 
-def _flatten_annotation(raw_annot):
-    """Flatten ``{gene_id: {transcript_id: Transcript}}`` into a flat
-    ``{transcript_id: Transcript}`` lookup, with a ``gene_id`` fallback for
-    single-transcript genes (matches per-liftover behavior everywhere).
-    """
+def transcript_lookup(raw_annot):
+    """Resolve transcript IDs before single-isoform gene aliases."""
     flat = {}
-    for g_id in raw_annot:
-        for t_id, tx in raw_annot[g_id].items():
-            flat[t_id] = tx
-        # Fallback: if gene has exactly one transcript, map gene_id to it.
-        if len(raw_annot[g_id]) == 1:
-            flat[g_id] = next(iter(raw_annot[g_id].values()))
+    for isoforms in raw_annot.values():
+        for name, tx in isoforms.items():
+            if name in flat:
+                raise ValueError(f"Ambiguous transcript {name}")
+            flat[name] = tx
+    for gene, isoforms in raw_annot.items():
+        if len(isoforms) == 1:
+            flat.setdefault(gene, next(iter(isoforms.values())))
     return flat
 
 
 def _init_worker(annotation_file, genome_header_dict, transcript_header_dict):
     """Initialize worker with shared annotation and headers."""
     global _WORKER_ANNOT, _WORKER_GENOME_HEADER, _WORKER_TRANSCRIPT_HEADER
-    _WORKER_ANNOT = _flatten_annotation(load_annotation(annotation_file))
+    _WORKER_ANNOT = transcript_lookup(load_annotation(annotation_file))
     _WORKER_GENOME_HEADER = pysam.AlignmentHeader.from_dict(genome_header_dict)
     _WORKER_TRANSCRIPT_HEADER = pysam.AlignmentHeader.from_dict(transcript_header_dict)
 
@@ -296,6 +372,10 @@ def convert_bam(
         new_header["SQ"] = [
             {"SN": chrom, "LN": length} for chrom, length in faidx.items()
         ]
+        new_header["HD"].pop("SS", None)
+        for key in ("RG", "PG", "CO"):
+            if key in transcript_header_dict:
+                new_header[key] = transcript_header_dict[key]
         genome_header_dict = new_header
         genome_header = pysam.AlignmentHeader.from_dict(genome_header_dict)
 
@@ -306,7 +386,7 @@ def convert_bam(
         ) as out_bam:
             if threads <= 1:
                 LOGGER.info("Loading annotation for single-threaded processing...")
-                annot = _flatten_annotation(load_annotation(annotation_file))
+                annot = transcript_lookup(load_annotation(annotation_file))
                 for align in track(in_bam, description="Processing..."):
                     new_align = parse_alignment(align, annot, genome_header)
                     out_bam.write(new_align)

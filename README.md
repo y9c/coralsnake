@@ -27,6 +27,13 @@ reference motif around each site, and **logo** renders a DNA/RNA sequence logo.
 
 <img src="https://coralsnake.yech.science/coralsnake_overview.svg?v=2" alt="Coralsnake pipeline overview" style="width: 720px; max-width: 100%;" />
 
+Projected BAM records retain the original transcript alignment in `TX`
+(transcript ID, signed zero-based start, CIGAR) and, when available, gene
+ID and name in `GX` and `GN`. For paired reads of unequal length, use
+`project_group` on name-collated records to compute both mate coordinates
+and template lengths from the alignments. Record-wise projection uses
+`MC` when present and otherwise estimates the mate span from the current read.
+
 ## Installation
 
 Requires Python ≥ 3.12.
