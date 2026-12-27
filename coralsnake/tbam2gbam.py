@@ -226,6 +226,8 @@ def remap_to_genome(
 
 
 def _set_mate(read, mate):
+    if read.has_tag("MQ"):
+        read.set_tag("MQ", None if mate is None else mate.mapping_quality)
     read.mate_is_unmapped = mate is None
     read.mate_is_reverse = mate is not None and mate.is_reverse
     read.next_reference_id = -1 if mate is None else mate.reference_id

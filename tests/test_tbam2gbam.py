@@ -241,6 +241,20 @@ class TestRemapToGenome:
         r = remap_to_genome(a, self._genome_header(), tx, tx)
         assert r.next_reference_start == 1035 and not r.has_tag("MC")
 
+    def test_group_repairs_existing_mate_quality(self):
+        a = self._make_align("TX2", 10, "10M", flag=99)
+        b = self._make_align("TX2", 45, "10M", flag=147)
+        a.set_tag("MQ", 60)
+        b.mapping_quality = 0
+        for read, mate in [(a, b), (b, a)]:
+            read.next_reference_id = mate.reference_id
+            read.next_reference_start = mate.reference_start
+        tx = {"TX2": self._minus_tx()}
+        x, y = project_group([a, b], tx, self._genome_header())
+        assert x.get_tag("MQ") == 0 and not y.has_tag("MQ")
+        orphan, = project_group([a], tx, self._genome_header())
+        assert orphan.mate_is_unmapped and not orphan.has_tag("MQ")
+
     def test_negative_unequal_pair(self):
         a = self._make_align("TX2", 10, "10M", flag=99)
         b = self._make_align("TX2", 45, "20M", flag=147, seq="A" * 20, md="20")
