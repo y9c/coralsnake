@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI Reference &mdash; Coralsnake</title>
-<meta name="description" content="Command-line reference for all Coralsnake subcommands.">
+<meta name="description" content="Command-line reference for all 12 Coralsnake subcommands.">
 <script>try{var t=localStorage.getItem('cs-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
-<link rel="stylesheet" href="assets/css/site.css?v=4">
+<link rel="stylesheet" href="assets/css/site.css?v=5">
 <link rel="icon" href="favicon.ico">
 </head>
 <body>
@@ -16,7 +16,7 @@
   </button>
   <div class="site-title-box">
     <a class="site-title" href="index.html"><img class="site-logo" src="coralsnake_logo.svg?v=5" alt="coralsnake logo" style="height:26px;width:auto;"><span>coralsnake</span></a>
-    <span class="site-badge">exon-aware RNA</span>
+    <span class="site-badge">v0.4.0 &middot; exon-aware RNA</span>
   </div>
   <div class="site-aux">
     <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme"></button>
@@ -46,7 +46,7 @@
     </ul>
     <div class="nav-meta-card">
       <strong>Quick Install</strong>
-      Python &ge; 3.12 &middot; Polars 2 + ruranges + pysam (optional <code>[plot]</code>, <code>[group]</code>).
+      Python &ge; 3.12 &middot; Polars 2 + ruranges + pysam.
       <code>pip install coralsnake</code>
     </div>
   </nav>
@@ -56,53 +56,158 @@
 
       <div class="page-eyebrow"><span class="dot"></span> Command-Line Interface</div>
       <h1>CLI Reference</h1>
-      <p>Every tool is accessible under the single <code>coralsnake</code> entrypoint. Run <code>coralsnake &lt;cmd&gt; -h</code> for full option details.</p>
+      <p>12 modular subcommands under <code>coralsnake</code>. Click any stage below to follow the data flow.</p>
 
-      <h2 id="reference"><code>reference</code> &mdash; Built-in Reference Manager</h2>
-<pre><code>coralsnake reference list
-coralsnake reference download GRCh38        # or: human / mouse / all
-coralsnake reference genome GRCh38          # download &amp; index verified genome FASTA
-coralsnake reference export GRCh38 --table ref.tsv --gtf ref.gtf</code></pre>
+      <!-- Animated Diagram 3: Full 12-Command Dataflow -->
+      <div class="diagram-card reveal">
+        <div class="diagram-header">
+          <span class="diagram-title"><span class="live-dot"></span> Full Command Dataflow (Inputs &rarr; Outputs)</span>
+          <button type="button" class="diagram-ctrl" data-toggle-anim="cli-flow-svg">Pause</button>
+        </div>
+        <div class="diagram-body">
+          <svg id="cli-flow-svg" viewBox="0 0 820 198" role="img" aria-label="Animated CLI workflow connecting refine, prepare, liftover, qc, annotate, metagene, motif, logo, coordinate, and group">
+            <defs>
+              <marker id="c-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M0 1 L10 5 L0 9 z" fill="#0d9488"/>
+              </marker>
+            </defs>
+            <!-- Row 1: Reference & Alignment bridge -->
+            <rect x="14" y="18" width="112" height="48" rx="9" fill="var(--cs-raise)" stroke="#0d9488" stroke-width="1.4"/>
+            <text x="70" y="39" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11.5" font-weight="800" fill="var(--cs-primary-strong)">refine</text>
+            <text x="70" y="55" text-anchor="middle" font-size="9.5" fill="var(--cs-muted)">GTF + FA clean</text>
 
-      <h2 id="refine"><code>refine</code> &mdash; Reference Cleaning</h2>
-      <p>Normalizes seqnames, gene/transcript biotypes, overlapping exons, and canonical tags before <code>prepare</code>. Uses pysam for bgzip/tabix and FASTA indexing (no external samtools needed).</p>
-<pre><code>coralsnake refine -g raw.gtf -o refined.gtf.gz -m chrom_map.tsv -c canonical.tsv</code></pre>
+            <path d="M126 42 L156 42" stroke="#0d9488" stroke-width="1.8" class="anim-flow" marker-end="url(#c-arr)"/>
 
-      <h2 id="prepare"><code>prepare</code> &mdash; Spliced Transcript Reference</h2>
-<pre><code>coralsnake prepare -g annotation.gtf -f genome.fa \
-  -s transcript.fa -o annotation.tsv \
-  --with-codon --with-genename --filter-biotype protein_coding</code></pre>
+            <rect x="158" y="18" width="122" height="48" rx="9" fill="var(--cs-raise)" stroke="#0d9488" stroke-width="1.4"/>
+            <text x="219" y="39" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11.5" font-weight="800" fill="var(--cs-primary-strong)">prepare</text>
+            <text x="219" y="55" text-anchor="middle" font-size="9.5" fill="var(--cs-muted)">tx.fa + annot.tsv</text>
 
-      <h2 id="liftover"><code>liftover</code> &mdash; Splice-Aware BAM &amp; Table Conversion</h2>
-      <ul>
-        <li><code>-d t2g</code> (default): project transcript BAM &rarr; genome BAM, inserting <code>N</code> introns and preserving <code>TX</code>/<code>GX</code>/<code>GN</code> tags.</li>
-        <li><code>-d g2t</code>: project genome BAM &rarr; transcript BAM using indexed chromosome interval lookup.</li>
-        <li><code>--table</code>: convert tab-separated site coordinates in either direction (strand-aware).</li>
-      </ul>
-<pre><code>coralsnake liftover -d t2g -i tx.bam -o genome.bam -a annotation.tsv -f genome.fai --sort
+            <path d="M280 42 L310 42" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#c-arr)"/>
+
+            <rect x="312" y="18" width="122" height="48" rx="9" fill="var(--cs-bg-soft)" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="5 3"/>
+            <text x="373" y="39" text-anchor="middle" font-size="11" font-weight="700" fill="var(--cs-muted)">Aligner</text>
+            <text x="373" y="55" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" fill="var(--cs-faint)">tx.bam</text>
+
+            <path d="M434 42 L464 42" stroke="#0d9488" stroke-width="1.8" class="anim-flow" marker-end="url(#c-arr)"/>
+
+            <rect x="466" y="14" width="142" height="56" rx="10" fill="#0d9488"/>
+            <text x="537" y="37" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="12" font-weight="800" fill="#fff">liftover</text>
+            <text x="537" y="54" text-anchor="middle" font-size="9.5" fill="#ccfbf1">t2g &harr; g2t &middot; BAM / table</text>
+
+            <path d="M608 42 L650 42" stroke="#0d9488" stroke-width="1.8" class="anim-flow" marker-end="url(#c-arr)"/>
+
+            <rect x="652" y="18" width="152" height="48" rx="9" fill="rgba(225,29,72,0.10)" stroke="#e11d48" stroke-width="1.4"/>
+            <text x="728" y="39" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11.5" font-weight="800" fill="#e11d48">qc</text>
+            <text x="728" y="55" text-anchor="middle" font-size="9.5" fill="var(--cs-muted)">metrics &middot; TPM &middot; 3&prime; bias</text>
+
+            <!-- Branching curves to Row 2 downstream analysis -->
+            <path d="M537 70 C537 98, 92 88, 92 122" fill="none" stroke="#0d9488" stroke-width="1.7" class="anim-flow" marker-end="url(#c-arr)"/>
+            <path d="M537 70 C537 98, 252 88, 252 122" fill="none" stroke="#0d9488" stroke-width="1.7" class="anim-flow" marker-end="url(#c-arr)"/>
+            <path d="M537 70 C537 98, 412 88, 412 122" fill="none" stroke="#0d9488" stroke-width="1.7" class="anim-flow" marker-end="url(#c-arr)"/>
+            <path d="M537 70 C537 98, 572 88, 572 122" fill="none" stroke="#0d9488" stroke-width="1.7" class="anim-flow" marker-end="url(#c-arr)"/>
+            <path d="M537 70 C537 98, 732 88, 732 122" fill="none" stroke="#0d9488" stroke-width="1.7" class="anim-flow" marker-end="url(#c-arr)"/>
+
+            <!-- Row 2: Downstream tools -->
+            <rect x="18" y="124" width="146" height="54" rx="9" fill="var(--cs-raise)" stroke="#0d9488" stroke-width="1.3"/>
+            <text x="91" y="146" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="800" fill="var(--cs-heading)">annotate</text>
+            <text x="91" y="163" text-anchor="middle" font-size="9.5" fill="var(--cs-muted)">region &middot; codon &middot; AA</text>
+
+            <rect x="178" y="124" width="146" height="54" rx="9" fill="var(--cs-raise)" stroke="#059669" stroke-width="1.3"/>
+            <text x="251" y="146" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="800" fill="#059669">metagene</text>
+            <text x="251" y="163" text-anchor="middle" font-size="9.5" fill="var(--cs-muted)">whole-gene &amp; -point</text>
+
+            <rect x="338" y="124" width="146" height="54" rx="9" fill="var(--cs-raise)" stroke="#0d9488" stroke-width="1.3"/>
+            <text x="411" y="146" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="800" fill="var(--cs-heading)">motif &rarr; logo</text>
+            <text x="411" y="163" text-anchor="middle" font-size="9.5" fill="var(--cs-muted)">flanks &rarr; 2-bit matrix</text>
+
+            <rect x="498" y="124" width="146" height="54" rx="9" fill="var(--cs-raise)" stroke="#0d9488" stroke-width="1.3"/>
+            <text x="571" y="146" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="800" fill="var(--cs-heading)">coordinate</text>
+            <text x="571" y="163" text-anchor="middle" font-size="9.5" fill="var(--cs-muted)">UCSC &harr; Ensembl</text>
+
+            <rect x="658" y="124" width="146" height="54" rx="9" fill="var(--cs-raise)" stroke="#0d9488" stroke-width="1.3"/>
+            <text x="731" y="146" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="800" fill="var(--cs-heading)">group</text>
+            <text x="731" y="163" text-anchor="middle" font-size="9.5" fill="var(--cs-muted)">MSA + UPGMA consensus</text>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Animated Diagram 4: Shared Reference Hub -->
+      <div class="diagram-card reveal">
+        <div class="diagram-header">
+          <span class="diagram-title"><span class="live-dot"></span> One Cached Reference &rarr; Every Tool</span>
+          <button type="button" class="diagram-ctrl" data-toggle-anim="ref-hub-svg">Pause</button>
+        </div>
+        <div class="diagram-body">
+          <svg id="ref-hub-svg" viewBox="0 0 820 124" role="img" aria-label="Single cached Parquet reference feeding metagene, annotate, liftover, qc, and motif">
+            <defs>
+              <marker id="rh-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M0 1 L10 5 L0 9 z" fill="#0d9488"/>
+              </marker>
+            </defs>
+            <rect x="16" y="28" width="212" height="68" rx="11" fill="#0d9488"/>
+            <text x="122" y="54" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11.5" font-weight="800" fill="#fff">reference download GRCh38</text>
+            <text x="122" y="76" text-anchor="middle" font-size="9.5" fill="#ccfbf1">~/.cache/coralsnake/*.parquet (+ .fa)</text>
+
+            <path d="M228 62 L288 62" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#rh-arr)"/>
+
+            <rect x="292" y="22" width="112" height="36" rx="8" fill="var(--cs-raise)" stroke="#0d9488"/>
+            <text x="348" y="44" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="var(--cs-heading)">metagene -r</text>
+
+            <rect x="292" y="66" width="112" height="36" rx="8" fill="var(--cs-raise)" stroke="#0d9488"/>
+            <text x="348" y="88" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="var(--cs-heading)">qc -g GRCh38</text>
+
+            <rect x="424" y="22" width="128" height="36" rx="8" fill="var(--cs-raise)" stroke="#0d9488"/>
+            <text x="488" y="44" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="var(--cs-heading)">annotate -g -f</text>
+
+            <rect x="424" y="66" width="128" height="36" rx="8" fill="var(--cs-raise)" stroke="#0d9488"/>
+            <text x="488" y="88" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="var(--cs-heading)">liftover -a -f</text>
+
+            <rect x="572" y="22" width="110" height="36" rx="8" fill="var(--cs-raise)" stroke="#0d9488"/>
+            <text x="627" y="44" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="var(--cs-heading)">motif -f</text>
+
+            <rect x="572" y="66" width="232" height="36" rx="8" fill="var(--cs-bg-soft)" stroke="var(--cs-border-strong)"/>
+            <text x="688" y="88" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="700" fill="var(--cs-muted)">reference export --table --gtf</text>
+          </svg>
+        </div>
+      </div>
+
+      <h2 id="commands">Command Snippets</h2>
+<pre><code># Reference management (23 built-in species)
+coralsnake reference list
+coralsnake reference download GRCh38 --with-genome
+coralsnake reference export GRCh38 --table ref.tsv --gtf ref.gtf
+
+# Clean &amp; build spliced transcript reference
+coralsnake refine -g raw.gtf -o refined.gtf.gz -m chrom_map.tsv -c canonical.tsv
+coralsnake prepare -g annotation.gtf -f genome.fa -s transcript.fa -o annotation.tsv --with-codon
+
+# Bidirectional liftover (BAM or --table)
+coralsnake liftover -d t2g -i tx.bam -o genome.bam -a annotation.tsv -f genome.fai --sort
 coralsnake liftover -d g2t -i genome.bam -o tx.bam -a annotation.tsv
-coralsnake liftover -d g2t --table -i sites.tsv -o tx_sites.tsv -a annotation.tsv</code></pre>
+coralsnake liftover -d g2t --table -i sites.tsv -o tx_sites.tsv -a annotation.tsv
 
-      <h2 id="qc"><code>qc</code> &mdash; RNA-seq Quality Control</h2>
-<pre><code>coralsnake qc -i sample.bam -g annotation.gtf -o qc/ -s sample1 --mapping-quality 20
-coralsnake qc -i se.bam -g GRCh38 -o qc/ -u --stranded RF</code></pre>
-      <p>Writes <code>{sample}.metrics.tsv</code>, <code>{sample}.gene_reads.tsv</code>, <code>{sample}.gene_tpm.tsv</code>, <code>{sample}.exon_reads.tsv</code>, and (for paired-end runs) <code>{sample}.fragmentSizes.txt</code>.</p>
-
-      <h2 id="annotate"><code>annotate</code>, <code>motif</code>, <code>coordinate</code>, <code>group</code> &amp; <code>logo</code></h2>
-<pre><code>coralsnake annotate -i sites.tsv -o annotated.tsv --reference-gtf annotation.gtf -c 1,2,3 -H
+# QC, annotation, profiling, motifs, coordinates, gene families, logos
+coralsnake qc -i sample.bam -g annotation.gtf -o qc/ -s sample1 --mapping-quality 20 --stranded RF
+coralsnake annotate -i sites.tsv -o annotated.tsv --reference-gtf annotation.gtf -c 1,2,3 -H
+coralsnake metagene -i sites.tsv -g annotation.gtf -H -m 1,2,3 --bins 100 --export-profile profile.tsv
+coralsnake metagene-point -i sites.tsv -g annotation.gtf -H -m 1,2,3 --reference-point stop_codon --export-profile stop.tsv
 coralsnake motif -i sites.tsv -o motifs.tsv -f genome.fa -n 2,3 -c 1,2,3
 coralsnake coordinate -i sites.tsv -o mapped.tsv -M U2E
 coralsnake group -f genes.fa -g genes.gtf -o grouped.tsv --output-consensus consensus.fa --threads 8
 coralsnake logo -i motifs.tsv --matrix logo_scores.tsv -o logo.svg</code></pre>
-      <p><strong>Optional extras:</strong> install <code>pip install "coralsnake[plot]"</code> for matplotlib figures (<code>metagene -p</code>, <code>logo -o</code>), and <code>pip install "coralsnake[group]"</code> for <code>pyfamsa</code> multiple sequence alignment in <code>coralsnake group</code>. Core installs require only 6 lightweight packages (<code>polars&ge;2</code>, <code>ruranges</code>, <code>numpy</code>, <code>pysam</code>, <code>rich</code>, <code>rich-click</code>) &mdash; no <code>scipy</code> or <code>xopen</code> required.</p>
+
+      <div class="callout note">
+        <div class="callout-title">Optional Extras</div>
+        <p>Base install pulls only <strong>6 packages</strong> (<code>polars&ge;2</code>, <code>ruranges</code>, <code>numpy</code>, <code>pysam</code>, <code>rich</code>, <code>rich-click</code>). Add <code>pip install "coralsnake[plot]"</code> for matplotlib figures, or <code>pip install "coralsnake[group]"</code> for <code>pyfamsa</code> MSA.</p>
+      </div>
 
     </main>
     <footer class="site-footer">
-      <span>Coralsnake &mdash; Exon-aware RNA analysis pipeline &middot; GPL-3.0</span>
-      <span>Part of the <a href="https://github.com/y9c/litmus" target="_blank" rel="noopener">LITMUS</a> &amp; <a href="https://github.com/y9c/prismalign" target="_blank" rel="noopener">PrismAlign</a> ecosystem</span>
+      <span>Coralsnake v0.4.0 &mdash; Exon-aware RNA analysis &middot; GPL-3.0</span>
+      <span>Part of <a href="https://github.com/y9c/litmus" target="_blank" rel="noopener">LITMUS</a> &amp; <a href="https://github.com/y9c/prismalign" target="_blank" rel="noopener">PrismAlign</a></span>
     </footer>
   </div>
 </div>
-<script src="assets/js/site.js?v=4" defer></script>
+<script src="assets/js/site.js?v=5" defer></script>
 </body>
 </html>

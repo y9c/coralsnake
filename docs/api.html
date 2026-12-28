@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Python API & Design &mdash; Coralsnake</title>
-<meta name="description" content="Coralsnake Python API and performance architecture.">
+<meta name="description" content="Coralsnake Python API and 3-layer acceleration architecture.">
 <script>try{var t=localStorage.getItem('cs-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
-<link rel="stylesheet" href="assets/css/site.css?v=4">
+<link rel="stylesheet" href="assets/css/site.css?v=5">
 <link rel="icon" href="favicon.ico">
 </head>
 <body>
@@ -16,7 +16,7 @@
   </button>
   <div class="site-title-box">
     <a class="site-title" href="index.html"><img class="site-logo" src="coralsnake_logo.svg?v=5" alt="coralsnake logo" style="height:26px;width:auto;"><span>coralsnake</span></a>
-    <span class="site-badge">exon-aware RNA</span>
+    <span class="site-badge">v0.4.0 &middot; exon-aware RNA</span>
   </div>
   <div class="site-aux">
     <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme"></button>
@@ -46,7 +46,7 @@
     </ul>
     <div class="nav-meta-card">
       <strong>Quick Install</strong>
-      Python &ge; 3.12 &middot; Polars 2 + ruranges + pysam (optional <code>[plot]</code>, <code>[group]</code>).
+      Python &ge; 3.12 &middot; Polars 2 + ruranges + pysam.
       <code>pip install coralsnake</code>
     </div>
   </nav>
@@ -54,48 +54,76 @@
   <div class="site-main">
     <main class="site-content" id="content">
 
-      <div class="page-eyebrow"><span class="dot"></span> Python Library &amp; Internals</div>
+      <div class="page-eyebrow"><span class="dot"></span> Python Library &amp; Engine Stack</div>
       <h1>Python API &amp; Architecture</h1>
 
-      <h2 id="python-api">Core Python Entrypoints</h2>
-<pre><code>from coralsnake.io import load_sites, load_reference
+      <!-- Animated Diagram 9: Self-Contained High-Performance Stack -->
+      <div class="diagram-card reveal">
+        <div class="diagram-header">
+          <span class="diagram-title"><span class="live-dot"></span> Self-Contained 3-Layer Acceleration Stack</span>
+          <button type="button" class="diagram-ctrl" data-toggle-anim="arch-svg">Pause</button>
+        </div>
+        <div class="diagram-body">
+          <svg id="arch-svg" viewBox="0 0 820 184" role="img" aria-label="Three-layer Coralsnake architecture: Python CLI and API over Polars 2, Rust ruranges, and compiled C seqops">
+            <!-- Layer 1: Python API -->
+            <rect x="20" y="16" width="780" height="42" rx="9" fill="var(--cs-raise)" stroke="#0d9488" stroke-width="1.4"/>
+            <text x="410" y="42" text-anchor="middle" font-size="12" font-weight="800" fill="var(--cs-heading)">Python API &amp; CLI &mdash; <tspan font-family="ui-monospace,Menlo,monospace" fill="var(--cs-primary-strong)">prepare_exon_index &middot; run_rnaseqc &middot; map_to_local &middot; Mlogo</tspan></text>
+
+            <!-- Connectors -->
+            <line x1="150" y1="58" x2="150" y2="82" stroke="#0d9488" stroke-width="2" class="anim-flow"/>
+            <line x1="410" y1="58" x2="410" y2="82" stroke="#0d9488" stroke-width="2" class="anim-flow"/>
+            <line x1="670" y1="58" x2="670" y2="82" stroke="#0d9488" stroke-width="2" class="anim-flow"/>
+
+            <!-- Layer 2: 3 Native Engines -->
+            <rect x="20" y="84" width="246" height="82" rx="11" fill="#0d9488"/>
+            <text x="143" y="112" text-anchor="middle" font-size="12.5" font-weight="800" fill="#fff">Polars 2.x (Rust)</text>
+            <text x="143" y="132" text-anchor="middle" font-size="10" fill="#ccfbf1">Parquet ref cache &middot; Arrow joins</text>
+            <text x="143" y="150" text-anchor="middle" font-size="9.5" fill="#99f6e4">zero deprecation warnings</text>
+
+            <rect x="287" y="84" width="246" height="82" rx="11" fill="#0f766e"/>
+            <text x="410" y="112" text-anchor="middle" font-size="12.5" font-weight="800" fill="#fff">ruranges (Rust) + NumPy</text>
+            <text x="410" y="132" text-anchor="middle" font-size="10" fill="#ccfbf1">Vectorized interval overlaps</text>
+            <text x="410" y="150" text-anchor="middle" font-size="9.5" fill="#99f6e4">self-contained UPGMA (no scipy)</text>
+
+            <rect x="554" y="84" width="246" height="82" rx="11" fill="#1e293b"/>
+            <text x="677" y="112" text-anchor="middle" font-size="12.5" font-weight="800" fill="#fff">seqops.c (-O3) + pysam</text>
+            <text x="677" y="132" text-anchor="middle" font-size="10" fill="#cbd5e1">C reverse_complement / reverse_md</text>
+            <text x="677" y="150" text-anchor="middle" font-size="9.5" fill="#94a3b8">streaming BAM/FASTA &amp; open_text</text>
+          </svg>
+        </div>
+      </div>
+
+      <h2 id="python-api">Python Snippets</h2>
+<pre><code>from coralsnake.io import load_sites
 from coralsnake.gtf import load_gtf
 from coralsnake.annotation import prepare_exon_index, map_to_transcripts, normalize_positions
 from coralsnake.map_to_local import map_to_local
 from coralsnake.rnaseqc import run_rnaseqc
 from coralsnake.logo import Mlogo
 
-# 1. Metagene profiling (pre-index exon_ref once when processing chunks)
+# 1. Pre-index once, map chunks with bounded RAM
 sites = load_sites("sites.tsv.gz", with_header=True, meta_col_index=[0, 1, 2])
 ref = load_gtf("annotation.gtf")
 idx = prepare_exon_index(ref)
 annotated = map_to_transcripts(sites, ref, exon_index=idx)
 bins_df, stats, splits = normalize_positions(annotated, split_strategy="median", bin_number=100)
 
-# 2. Local transcript coordinates
+# 2. Local strand-aware transcript coordinates
 local = map_to_local(sites, ref, ref_id_col="transcript_id")
 
-# 3. RNA-seq QC
+# 3. Streaming RNA-seq QC
 metrics = run_rnaseqc("sample.bam", "annotation.gtf", "qc/", sample="s1", mapping_quality=20)
 
-# 4. Sequence logo score matrix (pure numpy)
+# 4. Zero-copy 2-bit sequence logo matrix (pure NumPy)
 mlogo = Mlogo(motifs=["GGACU", "AGACA", "GAACU"], t2u=True, to2bit=True)</code></pre>
-
-      <h2 id="performance">Performance Architecture</h2>
-      <ul>
-        <li><strong>Vectorized intervals:</strong> <code>polars</code> + Rust-backed <code>ruranges.numpy.overlaps</code> replace Python-level group applies.</li>
-        <li><strong>Pre-indexed lookups:</strong> <code>prepare_exon_index</code> avoids re-indexing GTFs across metagene chunks; <code>gbam2tbam</code> uses per-chromosome sorted interval indexing with prefix max-ends for <em>O</em>(log <em>T</em> + <em>k</em>) transcript resolution.</li>
-        <li><strong>C extension (<code>seqops</code>):</strong> Fast reverse-complement, MD-tag reversal, and FASTA base conversion compiled with <code>-O3</code>.</li>
-        <li><strong>Bounded memory:</strong> Batched RNA-seq QC, single-pass <code>GeneModel.stream_rows</code>, and column-pruned unweighted metagene keep peak RSS flat on large datasets.</li>
-      </ul>
 
     </main>
     <footer class="site-footer">
-      <span>Coralsnake &mdash; Exon-aware RNA analysis pipeline &middot; GPL-3.0</span>
-      <span>Part of the <a href="https://github.com/y9c/litmus" target="_blank" rel="noopener">LITMUS</a> &amp; <a href="https://github.com/y9c/prismalign" target="_blank" rel="noopener">PrismAlign</a> ecosystem</span>
+      <span>Coralsnake v0.4.0 &mdash; Exon-aware RNA analysis &middot; GPL-3.0</span>
+      <span>Part of <a href="https://github.com/y9c/litmus" target="_blank" rel="noopener">LITMUS</a> &amp; <a href="https://github.com/y9c/prismalign" target="_blank" rel="noopener">PrismAlign</a></span>
     </footer>
   </div>
 </div>
-<script src="assets/js/site.js?v=4" defer></script>
+<script src="assets/js/site.js?v=5" defer></script>
 </body>
 </html>

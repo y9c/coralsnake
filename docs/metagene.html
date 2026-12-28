@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Metagene & QC &mdash; Coralsnake</title>
-<meta name="description" content="Exon-aware metagene profiling and RNA-seq QC.">
+<meta name="description" content="Exon-aware metagene profiling and streaming RNA-seq QC.">
 <script>try{var t=localStorage.getItem('cs-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
-<link rel="stylesheet" href="assets/css/site.css?v=4">
+<link rel="stylesheet" href="assets/css/site.css?v=5">
 <link rel="icon" href="favicon.ico">
 </head>
 <body>
@@ -16,7 +16,7 @@
   </button>
   <div class="site-title-box">
     <a class="site-title" href="index.html"><img class="site-logo" src="coralsnake_logo.svg?v=5" alt="coralsnake logo" style="height:26px;width:auto;"><span>coralsnake</span></a>
-    <span class="site-badge">exon-aware RNA</span>
+    <span class="site-badge">v0.4.0 &middot; exon-aware RNA</span>
   </div>
   <div class="site-aux">
     <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme"></button>
@@ -46,7 +46,7 @@
     </ul>
     <div class="nav-meta-card">
       <strong>Quick Install</strong>
-      Python &ge; 3.12 &middot; Polars 2 + ruranges + pysam (optional <code>[plot]</code>, <code>[group]</code>).
+      Python &ge; 3.12 &middot; Polars 2 + ruranges + pysam.
       <code>pip install coralsnake</code>
     </div>
   </nav>
@@ -55,36 +55,135 @@
     <main class="site-content" id="content">
 
       <div class="page-eyebrow"><span class="dot"></span> Profiling &amp; Quality Control</div>
-      <h1>Metagene Profiling &amp; RNA-seq QC</h1>
+      <h1>Metagene &amp; RNA-seq QC</h1>
 
-      <h2 id="metagene">Exon-Aware Metagene</h2>
-      <p><code>coralsnake metagene</code> maps sites onto canonical transcripts using Rust-backed <code>ruranges</code> interval joins, normalizes coordinates within 5&prime;UTR, CDS, and 3&prime;UTR using region-aligned bin breaks (eliminating boundary spikes), and supports both unweighted density and multi-column weighted profiles.</p>
-<pre><code>coralsnake metagene -i sites.tsv.gz -g annotation.gtf -H \
-  --meta-columns 1,2,3 --weight-columns 5 --bins 100 \
-  --smooth 3 --export-profile profile.tsv -p profile.png</code></pre>
+      <!-- Animated Diagram 5: Exon-Aware Metagene & Reference-Point -->
+      <div class="diagram-card reveal">
+        <div class="diagram-header">
+          <span class="diagram-title"><span class="live-dot"></span> Exon-Aware Metagene &amp; Reference-Point Anchors</span>
+          <button type="button" class="diagram-ctrl" data-toggle-anim="meta-svg">Pause</button>
+        </div>
+        <div class="diagram-body">
+          <svg id="meta-svg" viewBox="0 0 820 206" role="img" aria-label="Animated diagram comparing whole-gene normalized metagene across 5'UTR, CDS, and 3'UTR with bp-resolution reference-point profiling">
+            <!-- Left Panel: Whole-gene normalized metagene -->
+            <rect x="14" y="12" width="442" height="182" rx="12" fill="var(--cs-bg-soft)" stroke="var(--cs-border)"/>
+            <text x="32" y="34" font-size="11.5" font-weight="800" fill="var(--cs-primary-strong)">metagene (region-aligned 0&ndash;1)</text>
+            <!-- Region shading -->
+            <rect x="34" y="46" width="88" height="104" fill="#38bdf8" opacity="0.14"/>
+            <rect x="122" y="46" width="196" height="104" fill="#10b981" opacity="0.15"/>
+            <rect x="318" y="46" width="118" height="104" fill="#f59e0b" opacity="0.15"/>
+            <line x1="122" y1="46" x2="122" y2="150" stroke="var(--cs-muted)" stroke-width="1.2" stroke-dasharray="4 3"/>
+            <line x1="318" y1="46" x2="318" y2="150" stroke="var(--cs-muted)" stroke-width="1.2" stroke-dasharray="4 3"/>
+            <text x="78" y="61" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--cs-muted)">5&prime;UTR</text>
+            <text x="220" y="61" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--cs-muted)">CDS</text>
+            <text x="377" y="61" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--cs-muted)">3&prime;UTR</text>
+            <!-- Density curve + peak pulse -->
+            <path d="M 34 146 C 72 140, 102 128, 122 118 C 168 98, 248 80, 296 72 C 314 69, 322 76, 338 108 C 358 138, 396 144, 436 147 L 436 150 L 34 150 Z" fill="#059669" opacity="0.22"/>
+            <path d="M 34 146 C 72 140, 102 128, 122 118 C 168 98, 248 80, 296 72 C 314 69, 322 76, 338 108 C 358 138, 396 144, 436 147" fill="none" stroke="#059669" stroke-width="2.4"/>
+            <circle cx="308" cy="71" r="5" fill="#e11d48" class="anim-pulse"/>
+            <text x="292" y="65" text-anchor="end" font-size="9" font-weight="700" fill="#e11d48">stop-codon peak</text>
+            <!-- Gene model track -->
+            <line x1="34" y1="168" x2="436" y2="168" stroke="var(--cs-heading)" stroke-width="2.5"/>
+            <rect x="122" y="161" width="196" height="14" rx="3" fill="var(--cs-heading)"/>
+            <text x="220" y="171" text-anchor="middle" font-size="9" font-weight="700" fill="var(--cs-bg)">CDS</text>
 
-      <h2 id="metagene-point">Reference-Point Metagene</h2>
-      <p>Center profiles in base-pair coordinates around <code>start_codon</code>, <code>stop_codon</code>, <code>tss</code>, <code>tes</code>, <code>last_exon_start</code>, or <code>exon_junction</code>:</p>
-<pre><code>coralsnake metagene-point -i sites.tsv.gz -r GRCh38 -H -m 1,2,3 \
-  --reference-point stop_codon --span-before 500 --span-after 500 \
-  --export-profile stop_profile.tsv -p stop_profile.png</code></pre>
+            <!-- Right Panel: Reference-point metagene -->
+            <rect x="472" y="12" width="334" height="182" rx="12" fill="var(--cs-bg-soft)" stroke="var(--cs-border)"/>
+            <text x="490" y="34" font-size="11.5" font-weight="800" fill="#e11d48">metagene-point (&plusmn;bp window)</text>
+            <line x1="639" y1="48" x2="639" y2="154" stroke="#e11d48" stroke-width="1.6" class="anim-flow"/>
+            <path d="M 492 148 C 538 145, 586 134, 616 100 C 630 82, 639 68, 648 82 C 668 118, 712 142, 786 149" fill="none" stroke="#0d9488" stroke-width="2.4"/>
+            <circle cx="639" cy="72" r="4.5" fill="#0d9488" class="anim-pulse"/>
+            <line x1="492" y1="154" x2="786" y2="154" stroke="var(--cs-border-strong)" stroke-width="1.5"/>
+            <text x="494" y="170" font-family="ui-monospace,Menlo,monospace" font-size="9.5" fill="var(--cs-muted)">-500 bp</text>
+            <text x="639" y="170" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#e11d48">0 (anchor)</text>
+            <text x="784" y="170" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.5" fill="var(--cs-muted)">+500 bp</text>
+            <text x="639" y="186" text-anchor="middle" font-size="9" fill="var(--cs-faint)">tss &middot; tes &middot; start_codon &middot; stop_codon &middot; exon_junction</text>
+          </svg>
+        </div>
+      </div>
 
-      <h2 id="rnaseqc">RNA-seq QC (<code>coralsnake qc</code>)</h2>
-      <p>Computes RNA-SeQC-compatible metrics directly from a coordinate-sorted BAM and GTF with no separate BED file:</p>
-      <ul>
-        <li><strong>Read classification:</strong> Exonic, intronic, intergenic, intragenic, and ambiguous alignment rates (overall and high-quality).</li>
-        <li><strong>Strand &amp; rRNA:</strong> Sense/antisense rates for End 1 &amp; End 2, <code>--stranded RF|FR</code> strand-specific assignment, and rRNA rate.</li>
-        <li><strong>Quantification &amp; Bias:</strong> Gene read counts, TPM, genes detected, 3&prime; bias from 5&prime;/3&prime; exon windows, and same-exon fragment size distribution.</li>
-        <li><strong>Bounded memory:</strong> Streams BAM records in 32,768-read batches and skips SQLite pairing completely for <code>--unpaired</code> libraries.</li>
-      </ul>
+<pre><code>coralsnake metagene -i sites.tsv.gz -g annotation.gtf -H -m 1,2,3 -w 5 --bins 100 --smooth 3 --export-profile profile.tsv -p profile.png
+coralsnake metagene-point -i sites.tsv.gz -r GRCh38 -H -m 1,2,3 --reference-point stop_codon --span-before 500 --span-after 500 --export-profile stop.tsv</code></pre>
+
+      <h2 id="rnaseqc">Streaming RNA-seq QC (<code>coralsnake qc</code>)</h2>
+
+      <!-- Animated Diagram 6: Streaming Bounded-Memory QC Pipeline -->
+      <div class="diagram-card reveal">
+        <div class="diagram-header">
+          <span class="diagram-title"><span class="live-dot"></span> Bounded-Memory Streaming QC Architecture</span>
+          <button type="button" class="diagram-ctrl" data-toggle-anim="qc-flow-svg">Pause</button>
+        </div>
+        <div class="diagram-body">
+          <svg id="qc-flow-svg" viewBox="0 0 820 176" role="img" aria-label="Animated streaming RNA-seq QC pipeline feeding 32k read batches through ruranges overlap into classification, 3' bias windows, and in-batch mate pairing">
+            <defs>
+              <marker id="q-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M0 1 L10 5 L0 9 z" fill="#0d9488"/>
+              </marker>
+            </defs>
+            <!-- Inputs -->
+            <rect x="14" y="24" width="144" height="50" rx="9" fill="var(--cs-raise)" stroke="#0d9488" stroke-width="1.4"/>
+            <text x="86" y="45" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="800" fill="var(--cs-heading)">BAM stream</text>
+            <text x="86" y="61" text-anchor="middle" font-size="9.5" fill="var(--cs-muted)">32,768 reads / batch</text>
+
+            <rect x="14" y="96" width="144" height="50" rx="9" fill="var(--cs-raise)" stroke="#0d9488" stroke-width="1.4"/>
+            <text x="86" y="117" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="800" fill="var(--cs-heading)">GTF exons</text>
+            <text x="86" y="133" text-anchor="middle" font-size="9.5" fill="var(--cs-muted)">gene/exon fast filter</text>
+
+            <path d="M158 49 C198 49, 206 76, 240 76" fill="none" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#q-arr)"/>
+            <path d="M158 121 C198 121, 206 94, 240 94" fill="none" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#q-arr)"/>
+
+            <!-- Core Rust overlap engine -->
+            <rect x="244" y="44" width="194" height="84" rx="12" fill="#0d9488"/>
+            <text x="341" y="72" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">ruranges + Int TID Map</text>
+            <text x="341" y="92" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" fill="#ccfbf1">1-op CIGAR fast path</text>
+            <text x="341" y="109" text-anchor="middle" font-size="9.5" fill="#99f6e4">strand RF/FR &middot; exact OR flags</text>
+
+            <!-- 3 Output branches -->
+            <path d="M438 66 C486 66, 496 34, 536 34" fill="none" stroke="#0d9488" stroke-width="1.8" class="anim-flow" marker-end="url(#q-arr)"/>
+            <path d="M438 86 L536 86" stroke="#0d9488" stroke-width="1.8" class="anim-flow" marker-end="url(#q-arr)"/>
+            <path d="M438 106 C486 106, 496 138, 536 138" fill="none" stroke="#0d9488" stroke-width="1.8" class="anim-flow" marker-end="url(#q-arr)"/>
+
+            <rect x="540" y="14" width="264" height="40" rx="8" fill="var(--cs-raise)" stroke="#0d9488"/>
+            <text x="672" y="38" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--cs-heading)">Exonic / Intronic / rRNA / Sense &rarr; metrics.tsv</text>
+
+            <rect x="540" y="66" width="264" height="40" rx="8" fill="var(--cs-raise)" stroke="#0d9488"/>
+            <text x="672" y="90" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--cs-heading)">Gene Counts / TPM / 3&prime; Bias Windows</text>
+
+            <rect x="540" y="118" width="264" height="40" rx="8" fill="rgba(225,29,72,0.08)" stroke="#e11d48"/>
+            <text x="672" y="142" text-anchor="middle" font-size="10.5" font-weight="700" fill="#e11d48">In-Batch Mate Pairing (SQLite spill only if huge)</text>
+          </svg>
+        </div>
+      </div>
+
+      <div class="stats-strip reveal">
+        <div class="stat-card">
+          <div class="stat-value">2.45&times;</div>
+          <div class="stat-label">Faster QC on real CAM BAM</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">100 MiB</div>
+          <div class="stat-label">Peak RSS (was 1,265 MiB)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">0</div>
+          <div class="stat-label">BED files required</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">RF / FR</div>
+          <div class="stat-label">Stranded library support</div>
+        </div>
+      </div>
+
+<pre><code>coralsnake qc -i sample.bam -g annotation.gtf -o qc/ -s sample1 --mapping-quality 20
+coralsnake qc -i se.bam -g GRCh38 -o qc/ -u --stranded RF</code></pre>
 
     </main>
     <footer class="site-footer">
-      <span>Coralsnake &mdash; Exon-aware RNA analysis pipeline &middot; GPL-3.0</span>
-      <span>Part of the <a href="https://github.com/y9c/litmus" target="_blank" rel="noopener">LITMUS</a> &amp; <a href="https://github.com/y9c/prismalign" target="_blank" rel="noopener">PrismAlign</a> ecosystem</span>
+      <span>Coralsnake v0.4.0 &mdash; Exon-aware RNA analysis &middot; GPL-3.0</span>
+      <span>Part of <a href="https://github.com/y9c/litmus" target="_blank" rel="noopener">LITMUS</a> &amp; <a href="https://github.com/y9c/prismalign" target="_blank" rel="noopener">PrismAlign</a></span>
     </footer>
   </div>
 </div>
-<script src="assets/js/site.js?v=4" defer></script>
+<script src="assets/js/site.js?v=5" defer></script>
 </body>
 </html>

@@ -6,7 +6,7 @@
 <title>Home &mdash; Coralsnake</title>
 <meta name="description" content="Coralsnake: exon-aware RNA analysis pipeline.">
 <script>try{var t=localStorage.getItem('cs-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
-<link rel="stylesheet" href="assets/css/site.css?v=4">
+<link rel="stylesheet" href="assets/css/site.css?v=5">
 <link rel="icon" href="favicon.ico">
 </head>
 <body>
@@ -16,7 +16,7 @@
   </button>
   <div class="site-title-box">
     <a class="site-title" href="index.html"><img class="site-logo" src="coralsnake_logo.svg?v=5" alt="coralsnake logo" style="height:26px;width:auto;"><span>coralsnake</span></a>
-    <span class="site-badge">exon-aware RNA</span>
+    <span class="site-badge">v0.4.0 &middot; exon-aware RNA</span>
   </div>
   <div class="site-aux">
     <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme"></button>
@@ -46,7 +46,7 @@
     </ul>
     <div class="nav-meta-card">
       <strong>Quick Install</strong>
-      Python &ge; 3.12 &middot; Polars 2 + ruranges + pysam (optional <code>[plot]</code>, <code>[group]</code>).
+      Python &ge; 3.12 &middot; Polars 2 + ruranges + pysam.
       <code>pip install coralsnake</code>
     </div>
   </nav>
@@ -56,11 +56,11 @@
 
       <div class="hero">
         <div class="page-eyebrow"><span class="dot"></span> Exon-Aware RNA Analysis Pipeline</div>
-        <div style="margin: 0.4rem 0 1rem;">
+        <div style="margin: 0.3rem 0 0.8rem;">
           <img src="coralsnake_logo.svg?v=5" alt="Coralsnake logo" style="max-width:340px;width:72%;height:auto;display:block;">
         </div>
         <h1 id="coralsnake" class="fs-9"><span class="hero-gradient-text">Coralsnake</span></h1>
-        <p class="fs-6 fw-300">Splice-aware transcript &harr; genome liftover, RNA-seq QC, variant annotation, metagene profiling, and sequence logos &mdash; powered by Polars &amp; Rust intervals.</p>
+        <p class="fs-6 fw-300">Splice-aware transcript &harr; genome liftover, streaming RNA-seq QC, variant annotation, metagene profiling, and sequence logos.</p>
 
         <div class="hero-install">
           <span class="prompt">$</span>
@@ -74,7 +74,7 @@
           <a class="btn fs-5 mb-4 mb-md-0" href="api.html">Python API</a>
         </div>
 
-        <!-- Animated Hero Stage: Splice-Aware t2g Liftover -->
+        <!-- Animated Hero Stage 1: Live Splice-Aware t2g <-> g2t Liftover -->
         <div class="hero-stage">
           <div class="hero-stage-bar">
             <span class="hero-stage-dots"><span></span><span></span><span></span></span>
@@ -82,14 +82,25 @@
             <button type="button" class="diagram-ctrl" data-toggle-anim="hero-svg-anim">Pause</button>
           </div>
           <div class="hero-stage-body">
-            <svg id="hero-svg-anim" viewBox="0 0 820 205" role="img" aria-label="Animated Coralsnake splice-aware coordinate liftover projecting a contiguous transcript read across an exon-exon junction onto split genomic coordinates">
+            <svg id="hero-svg-anim" viewBox="0 0 820 212" role="img" aria-label="Animated Coralsnake splice-aware coordinate liftover projecting a contiguous transcript read across an exon junction onto split genomic coordinates">
               <defs>
+                <linearGradient id="h-scan-grad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="rgba(13,148,136,0)"/>
+                  <stop offset="50%" stop-color="rgba(20,184,166,0.28)"/>
+                  <stop offset="100%" stop-color="rgba(13,148,136,0)"/>
+                </linearGradient>
                 <marker id="h-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                   <path d="M0 1 L10 5 L0 9 z" fill="#0d9488"/>
                 </marker>
               </defs>
+
+              <!-- Scanner sweep -->
+              <g class="anim-scan">
+                <rect x="150" y="18" width="90" height="142" rx="10" fill="url(#h-scan-grad)"/>
+              </g>
+
               <!-- Top Track: Spliced Transcript -->
-              <text x="26" y="42" font-size="11.5" font-weight="700" fill="var(--cs-muted)">Transcript (5&prime;&rarr;3&prime;)</text>
+              <text x="24" y="42" font-size="11.5" font-weight="700" fill="var(--cs-muted)">Transcript (5&prime;&rarr;3&prime;)</text>
               <rect x="160" y="24" width="160" height="28" rx="6" fill="#99f6e4" stroke="#0f766e" stroke-width="1.4"/>
               <text x="240" y="42" text-anchor="middle" font-size="11" font-weight="700" fill="#0f2e2b">Exon 1</text>
               <rect x="320" y="24" width="180" height="28" rx="6" fill="#5eead4" stroke="#0f766e" stroke-width="1.4"/>
@@ -98,34 +109,34 @@
               <text x="575" y="42" text-anchor="middle" font-size="11" font-weight="700" fill="#0f2e2b">Exon 3</text>
 
               <!-- Contiguous aligned read spanning E1-E2 junction -->
-              <rect x="248" y="60" width="156" height="16" rx="4" fill="#0d9488"/>
-              <circle cx="320" cy="68" r="4.5" fill="#e11d48" stroke="#ffffff" stroke-width="1.3" class="anim-pulse"/>
-              <text x="416" y="72" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="var(--cs-primary-strong)">100M &middot; TX:Z:ENST0001,+88,100M</text>
+              <rect x="248" y="60" width="156" height="17" rx="4" fill="#0d9488"/>
+              <circle cx="320" cy="68.5" r="4.8" fill="#e11d48" stroke="#ffffff" stroke-width="1.4" class="anim-pulse"/>
+              <text x="416" y="72.5" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="var(--cs-primary-strong)">100M &middot; TX:Z:ENST0001,+88,100M</text>
 
               <!-- Projection flow arrows -->
-              <path d="M 284 78 L 284 126" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#h-arr)"/>
-              <path d="M 362 78 C 362 104, 488 100, 488 126" fill="none" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#h-arr)"/>
+              <path d="M 284 79 L 284 128" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#h-arr)"/>
+              <path d="M 362 79 C 362 106, 488 102, 488 128" fill="none" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#h-arr)"/>
 
               <!-- Bottom Track: Genomic Split Read -->
-              <text x="26" y="146" font-size="11.5" font-weight="700" fill="var(--cs-muted)">Genome (chr22)</text>
-              <line x1="160" y1="142" x2="770" y2="142" stroke="var(--cs-border-strong)" stroke-width="3"/>
-              <rect x="248" y="132" width="72" height="18" rx="4" fill="#0f766e"/>
-              <path d="M 320 141 Q 386 112 452 141" fill="none" stroke="#e11d48" stroke-width="1.8" stroke-dasharray="5 3" class="anim-flow"/>
+              <text x="24" y="148" font-size="11.5" font-weight="700" fill="var(--cs-muted)">Genome (chr22)</text>
+              <line x1="160" y1="144" x2="778" y2="144" stroke="var(--cs-border-strong)" stroke-width="3"/>
+              <rect x="248" y="134" width="72" height="19" rx="4" fill="#0f766e"/>
+              <path d="M 320 143 Q 386 112 452 143" fill="none" stroke="#e11d48" stroke-width="1.9" class="anim-flow"/>
               <text x="386" y="122" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="700" fill="#e11d48">1420N (intron)</text>
-              <rect x="452" y="132" width="84" height="18" rx="4" fill="#0f766e"/>
-              <text x="550" y="145" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="var(--cs-heading)">48M1420N52M &middot; GX/GN</text>
+              <rect x="452" y="134" width="84" height="19" rx="4" fill="#0f766e"/>
+              <text x="548" y="147" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="var(--cs-heading)">48M1420N52M &middot; GX/GN</text>
 
               <!-- Summary ribbon -->
-              <g transform="translate(0, 168)">
-                <rect x="26" y="0" width="768" height="28" rx="14" fill="var(--cs-bg-soft)" stroke="var(--cs-border)"/>
-                <circle cx="48" cy="14" r="4" fill="#14b8a6" class="anim-pulse"/>
-                <text x="62" y="18" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="var(--cs-muted)">1. prepare spliced reference</text>
-                <text x="234" y="18" font-size="11" fill="var(--cs-faint)">&rarr;</text>
-                <text x="250" y="18" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="var(--cs-muted)">2. align with bwa / prismalign</text>
-                <text x="424" y="18" font-size="11" fill="var(--cs-faint)">&rarr;</text>
-                <text x="440" y="18" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="#e11d48">3. liftover t2g &harr; g2t</text>
-                <text x="576" y="18" font-size="11" fill="var(--cs-faint)">&rarr;</text>
-                <text x="592" y="18" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="var(--cs-primary-strong)">4. qc &middot; annotate &middot; metagene &middot; logo</text>
+              <g transform="translate(0, 174)">
+                <rect x="24" y="0" width="772" height="28" rx="14" fill="var(--cs-bg-soft)" stroke="var(--cs-border)"/>
+                <circle cx="46" cy="14" r="4" fill="#14b8a6" class="anim-pulse"/>
+                <text x="60" y="18" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="var(--cs-muted)">1. prepare spliced ref</text>
+                <text x="206" y="18" font-size="11" fill="var(--cs-faint)">&rarr;</text>
+                <text x="222" y="18" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="var(--cs-muted)">2. external aligner</text>
+                <text x="352" y="18" font-size="11" fill="var(--cs-faint)">&rarr;</text>
+                <text x="368" y="18" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#e11d48">3. liftover t2g &harr; g2t</text>
+                <text x="506" y="18" font-size="11" fill="var(--cs-faint)">&rarr;</text>
+                <text x="522" y="18" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="var(--cs-primary-strong)">4. qc &middot; annotate &middot; metagene &middot; logo</text>
               </g>
             </svg>
           </div>
@@ -135,86 +146,108 @@
       <!-- Metrics Strip -->
       <div class="stats-strip reveal">
         <div class="stat-card">
-          <div class="stat-value" data-count-to="11">11</div>
+          <div class="stat-value" data-count-to="12">12</div>
           <div class="stat-label">CLI subcommands</div>
         </div>
         <div class="stat-card">
           <div class="stat-value" data-count-to="23">23</div>
-          <div class="stat-label">Built-in reference genomes</div>
+          <div class="stat-label">Built-in genomes</div>
         </div>
         <div class="stat-card">
-          <div class="stat-value">t2g &harr; g2t</div>
-          <div class="stat-label">Bidirectional splice liftover</div>
+          <div class="stat-value">6</div>
+          <div class="stat-label">Lightweight core deps</div>
         </div>
         <div class="stat-card">
-          <div class="stat-value">Polars + Rust</div>
-          <div class="stat-label">Vectorized interval core</div>
+          <div class="stat-value">-92%</div>
+          <div class="stat-label">Peak QC RSS (streaming)</div>
         </div>
       </div>
 
-      <h2 id="why-coralsnake">Why Coralsnake?</h2>
-      <p>Conventional genomics tools treat sequences as linear, double-stranded DNA. RNA biology introduces three structural realities: an <strong>abundance hierarchy</strong> (rRNA vs mRNA), <strong>strand orientation</strong> (sense vs antisense), and <strong>exon-intron splicing</strong>. Coralsnake unifies reference cleaning (<code>refine</code>), spliced transcript extraction (<code>prepare</code>), bidirectional BAM &amp; table projection (<code>liftover</code>), RNA-seq QC (<code>qc</code>), hierarchical site/variant annotation (<code>annotate</code>), exon-aware metagene profiling (<code>metagene</code>), and sequence logos (<code>logo</code>) in one fast, reproducible toolkit.</p>
-
+      <!-- Visual Before vs After Comparison (with crisp SVG diagrams!) -->
       <div class="compare-grid reveal">
         <div class="compare-card bad">
-          <h3><span class="compare-pill">DNA-centric tools</span> Unaware of splicing &amp; RNA hierarchy</h3>
-          <p style="font-size:0.88rem;color:var(--cs-muted);margin:0;">Genomic intervals break across exon junctions, strand-blind overlaps mix sense/antisense genes, and ad-hoc Python/R scripts blow up memory on million-site tables.</p>
+          <h3><span class="compare-pill">DNA-only tools</span> Break at junctions &amp; strands</h3>
+          <svg viewBox="0 0 380 100" role="img" aria-label="DNA-only tools clipping spliced reads across introns and mixing strands">
+            <line x1="16" y1="38" x2="364" y2="38" stroke="var(--cs-border-strong)" stroke-width="2"/>
+            <rect x="26" y="28" width="90" height="20" rx="4" fill="rgba(244,63,94,0.14)" stroke="#f43f5e"/>
+            <text x="71" y="42" text-anchor="middle" font-size="9.5" font-weight="700" fill="#be123c">Exon 1</text>
+            <rect x="240" y="28" width="90" height="20" rx="4" fill="rgba(244,63,94,0.14)" stroke="#f43f5e"/>
+            <text x="285" y="42" text-anchor="middle" font-size="9.5" font-weight="700" fill="#be123c">Exon 2</text>
+            <!-- Broken read -->
+            <rect x="76" y="56" width="40" height="12" rx="3" fill="#f43f5e"/>
+            <line x1="116" y1="62" x2="176" y2="62" stroke="#f43f5e" stroke-width="2" stroke-dasharray="3 3"/>
+            <text x="190" y="66" font-size="11" font-weight="800" fill="#e11d48">&times; clipped / unmapped</text>
+            <text x="190" y="90" text-anchor="middle" font-size="10.5" fill="var(--cs-muted)">No intron awareness &middot; strand collisions &middot; GB-scale RAM</text>
+          </svg>
         </div>
         <div class="compare-card good">
-          <h3><span class="compare-pill">With Coralsnake</span> Exon-aware &amp; bounded memory</h3>
-          <p style="font-size:0.88rem;color:var(--cs-muted);margin:0;">Shared Parquet/GTF references, Rust <code>ruranges</code> interval joins, C-accelerated <code>seqops</code>, and streaming QC batches keep peak RSS low while preserving exact coordinate provenance.</p>
+          <h3><span class="compare-pill">With Coralsnake</span> Exon- &amp; strand-aware</h3>
+          <svg viewBox="0 0 380 100" role="img" aria-label="Coralsnake projecting spliced reads cleanly with bounded memory">
+            <line x1="16" y1="38" x2="364" y2="38" stroke="var(--cs-border-strong)" stroke-width="2"/>
+            <rect x="26" y="28" width="90" height="20" rx="4" fill="#99f6e4" stroke="#0d9488"/>
+            <text x="71" y="42" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f2e2b">Exon 1</text>
+            <rect x="240" y="28" width="90" height="20" rx="4" fill="#5eead4" stroke="#0d9488"/>
+            <text x="285" y="42" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f2e2b">Exon 2</text>
+            <!-- Spliced read -->
+            <rect x="76" y="56" width="40" height="12" rx="3" fill="#0d9488"/>
+            <path d="M 116 62 Q 178 44 240 62" fill="none" stroke="#0d9488" stroke-width="1.8" class="anim-flow"/>
+            <rect x="240" y="56" width="44" height="12" rx="3" fill="#0d9488"/>
+            <text x="190" y="90" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--cs-primary-strong)">Exact CIGAR splice &middot; TX/GX/GN tags &middot; Polars 2 + Rust</text>
+          </svg>
         </div>
       </div>
 
+      <!-- Full Pipeline Overview Figure -->
       <figure class="figure-frame reveal">
         <img src="coralsnake_overview.svg?v=3" alt="Coralsnake pipeline overview diagram">
-        <figcaption><strong>End-to-end architecture:</strong> <code>prepare</code> builds spliced references, external mappers align reads, <code>liftover</code> projects between transcript and genome coordinates, and downstream tools run QC, annotation, metagene, and motif logos.</figcaption>
+        <figcaption><strong>End-to-end architecture:</strong> <code>prepare</code> &rarr; external aligner &rarr; <code>liftover</code> &rarr; <code>qc</code>, <code>annotate</code>, <code>metagene</code>, <code>motif</code> &amp; <code>logo</code>.</figcaption>
       </figure>
 
-      <h2 id="quick-example">Quick Example</h2>
-<pre><code># 0. Optional: clean/normalize FASTA + GTF
-coralsnake refine -f genome.fa -g annotation.gtf -o ref.annotation.gtf
+      <!-- Bento Grid -->
+      <h2 id="capabilities">Core Capabilities</h2>
+      <ul class="bento-grid">
+        <li class="bento-card reveal">
+          <div class="bento-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 16V4m0 0L3 8m4-4 4 4M17 8v12m0 0 4-4m-4 4-4-4"/></svg></div>
+          <strong>Bidirectional Liftover</strong>
+          <span><code>t2g</code> splices reads with <code>N</code> introns; <code>g2t</code> uses <em>O</em>(log <em>T</em>) chromosome interval indexing. Works on BAMs and <code>--table</code> sites.</span>
+        </li>
+        <li class="bento-card reveal">
+          <div class="bento-icon amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-5 4 3 5-7"/></svg></div>
+          <strong>Streaming RNA-seq QC</strong>
+          <span>Exonic/intronic/rRNA/sense rates, TPM, 3&prime; bias &amp; fragment sizes from BAM + GTF alone &mdash; up to 2.45&times; faster, 92% less RAM.</span>
+        </li>
+        <li class="bento-card reveal">
+          <div class="bento-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18c4-2 6-11 9-11s5 9 9 11"/></svg></div>
+          <strong>Exon-Aware Metagene</strong>
+          <span>Region-aligned 5&prime;UTR / CDS / 3&prime;UTR profiles &amp; DeepTools-style <code>metagene-point</code> anchors powered by Polars 2 + <code>ruranges</code>.</span>
+        </li>
+        <li class="bento-card reveal">
+          <div class="bento-icon amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg></div>
+          <strong>Annotate, Motif &amp; Logo</strong>
+          <span>Hierarchical site/variant effects, sliding-window strand-aware motif extraction, and zero-copy 2-bit NumPy sequence logos.</span>
+        </li>
+      </ul>
 
-# 1. Build spliced transcript FASTA (-s) and annotation table (-o)
+      <h2 id="quick-example">Quick Example</h2>
+<pre><code># 1. Build spliced transcript FASTA + annotation table
 coralsnake prepare -g annotation.gtf -f genome.fa -s transcript.fa -o annotation.tsv --with-codon
 
-# 2. Align reads externally (bwa / prismalign) -&gt; tx.bam, then splice back to genome
+# 2. Align externally (bwa / prismalign) -&gt; tx.bam, then project back to genome
 coralsnake liftover -d t2g -i tx.bam -o genome.bam -a annotation.tsv -f genome.fai --sort
 
-# 3. Run RNA-seq QC directly from genome BAM + GTF (no BED needed)
+# 3. QC, site annotation, metagene profile, and sequence logo
 coralsnake qc -i genome.bam -g annotation.gtf -o qc/ -s sample1
-
-# 4. Annotate sites + exon-aware metagene profile + sequence logo matrix
-coralsnake annotate -i sites.tsv -o annotated.tsv --reference-gtf annotation.gtf -c 1,2,3
+coralsnake annotate -i sites.tsv -o annotated.tsv --reference-gtf annotation.gtf -c 1,2,3 -H
 coralsnake metagene -i sites.tsv -g annotation.gtf -H -m 1,2,3 --export-profile profile.tsv -p profile.png
 coralsnake logo -i motifs.tsv --matrix logo_scores.tsv -o logo.svg</code></pre>
 
-      <h2 id="commands">Command Overview</h2>
-      <table>
-        <thead><tr><th>Command</th><th>Purpose</th></tr></thead>
-        <tbody>
-          <tr><td><code>refine</code></td><td>Clean/normalize genome FASTA + GTF (seqnames, biotypes, canonical transcripts, tabix index).</td></tr>
-          <tr><td><code>prepare</code></td><td>Extract spliced primary transcript FASTA and exon/codon annotation table from GTF/GFF3.</td></tr>
-          <tr><td><code>liftover</code></td><td>Splice/join BAM alignments or sites tables between transcript and genome (<code>-d t2g</code> / <code>-d g2t</code>).</td></tr>
-          <tr><td><code>qc</code></td><td>RNA-seq QC metrics (exonic/intronic/intergenic/rRNA/sense rates, gene counts/TPM, 3&prime; bias, fragment sizes).</td></tr>
-          <tr><td><code>annotate</code></td><td>Unified site &amp; variant annotation (5&prime;UTR/CDS/3&prime;UTR/intronic/intergenic + codon/AA effect).</td></tr>
-          <tr><td><code>metagene</code></td><td>Exon-aware normalized metagene profiles across 5&prime;UTR / CDS / 3&prime;UTR.</td></tr>
-          <tr><td><code>metagene-point</code></td><td>DeepTools-style reference-point profiles around TSS, TES, start/stop codon, or exon junctions.</td></tr>
-          <tr><td><code>motif</code></td><td>Strand-aware genomic motif extraction with asymmetric N-padding.</td></tr>
-          <tr><td><code>logo</code></td><td>Pure-NumPy 2-bit sequence logo score matrices and optional matplotlib vector/PNG plots.</td></tr>
-          <tr><td><code>coordinate</code></td><td>Map chromosome names between UCSC &harr; Ensembl (built-in hg38/mm39 or custom TSV).</td></tr>
-          <tr><td><code>group</code></td><td>Cluster homologous gene families and build consensus sequences (optional <code>coralsnake[group]</code>).</td></tr>
-          <tr><td><code>reference</code></td><td>List, download, link genome FASTAs, and export built-in references (23 species).</td></tr>
-        </tbody>
-      </table>
-
     </main>
     <footer class="site-footer">
-      <span>Coralsnake &mdash; Exon-aware RNA analysis pipeline &middot; GPL-3.0</span>
-      <span>Part of the <a href="https://github.com/y9c/litmus" target="_blank" rel="noopener">LITMUS</a> &amp; <a href="https://github.com/y9c/prismalign" target="_blank" rel="noopener">PrismAlign</a> ecosystem</span>
+      <span>Coralsnake v0.4.0 &mdash; Exon-aware RNA analysis &middot; GPL-3.0</span>
+      <span>Part of <a href="https://github.com/y9c/litmus" target="_blank" rel="noopener">LITMUS</a> &amp; <a href="https://github.com/y9c/prismalign" target="_blank" rel="noopener">PrismAlign</a></span>
     </footer>
   </div>
 </div>
-<script src="assets/js/site.js?v=4" defer></script>
+<script src="assets/js/site.js?v=5" defer></script>
 </body>
 </html>

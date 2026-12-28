@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Annotate & Motif &mdash; Coralsnake</title>
-<meta name="description" content="Site/variant annotation, motif fetch, and sequence logos.">
+<meta name="description" content="RNA hierarchy annotation, motif extraction, and 2-bit sequence logos.">
 <script>try{var t=localStorage.getItem('cs-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
-<link rel="stylesheet" href="assets/css/site.css?v=4">
+<link rel="stylesheet" href="assets/css/site.css?v=5">
 <link rel="icon" href="favicon.ico">
 </head>
 <body>
@@ -16,7 +16,7 @@
   </button>
   <div class="site-title-box">
     <a class="site-title" href="index.html"><img class="site-logo" src="coralsnake_logo.svg?v=5" alt="coralsnake logo" style="height:26px;width:auto;"><span>coralsnake</span></a>
-    <span class="site-badge">exon-aware RNA</span>
+    <span class="site-badge">v0.4.0 &middot; exon-aware RNA</span>
   </div>
   <div class="site-aux">
     <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme"></button>
@@ -46,7 +46,7 @@
     </ul>
     <div class="nav-meta-card">
       <strong>Quick Install</strong>
-      Python &ge; 3.12 &middot; Polars 2 + ruranges + pysam (optional <code>[plot]</code>, <code>[group]</code>).
+      Python &ge; 3.12 &middot; Polars 2 + ruranges + pysam.
       <code>pip install coralsnake</code>
     </div>
   </nav>
@@ -55,37 +55,116 @@
     <main class="site-content" id="content">
 
       <div class="page-eyebrow"><span class="dot"></span> Site Context &amp; Sequence Motifs</div>
-      <h1>Annotation, Motifs &amp; Sequence Logos</h1>
+      <h1>Annotate, Motif &amp; Logo</h1>
 
-      <h2 id="annotate-modes">Two Modes of <code>annotate</code></h2>
-      <ul>
-        <li><strong>GTF mode (<code>--reference-gtf</code>):</strong> Full RNA hierarchy (5&prime;UTR / CDS / 3&prime;UTR / intronic / intergenic) plus codon &amp; amino-acid variant effects when given <code>--reference-transcript genome.fa</code> and ref/alt columns.</li>
-        <li><strong>Table mode (<code>--annotation</code>):</strong> Fast interval lookup against the precomputed <code>prepare</code> table.</li>
-      </ul>
-      <figure class="figure-frame">
-        <img src="annotate_types.svg" alt="Coralsnake annotation region types">
-        <figcaption>Transcript hierarchy and splice-aware region classification used by <code>annotate</code>.</figcaption>
-      </figure>
+      <!-- Animated Diagram 7: RNA Hierarchy & Codon Effect -->
+      <div class="diagram-card reveal">
+        <div class="diagram-header">
+          <span class="diagram-title"><span class="live-dot"></span> RNA Hierarchy &amp; O(1) Codon Variant Effect</span>
+          <button type="button" class="diagram-ctrl" data-toggle-anim="ann-svg">Pause</button>
+        </div>
+        <div class="diagram-body">
+          <svg id="ann-svg" viewBox="0 0 820 176" role="img" aria-label="Animated diagram showing site classification across 5'UTR, CDS codon translation, 3'UTR, intronic, and intergenic regions">
+            <defs>
+              <marker id="a-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M0 1 L10 5 L0 9 z" fill="#0d9488"/>
+              </marker>
+            </defs>
+            <!-- Transcript schematic -->
+            <line x1="28" y1="48" x2="792" y2="48" stroke="var(--cs-border-strong)" stroke-width="3"/>
+            <rect x="70" y="32" width="120" height="32" rx="6" fill="#bae6fd" stroke="#0284c7" stroke-width="1.4"/>
+            <text x="130" y="52" text-anchor="middle" font-size="11" font-weight="800" fill="#0c4a6e">5&prime;UTR</text>
 
-      <h2 id="motif">Strand-Aware Motif Extraction</h2>
-      <p>Extracts flanking genomic sequence around each site in transcript strand orientation, padding chromosome boundaries with <code>N</code>:</p>
-<pre><code>coralsnake motif -i sites.tsv -o motifs.tsv -f genome.fa -n 2,3 -c 1,2,3</code></pre>
+            <rect x="190" y="28" width="290" height="40" rx="6" fill="#0d9488"/>
+            <text x="335" y="52" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">CDS (Reading Frame)</text>
 
-      <h2 id="logo">Sequence Logos (<code>coralsnake logo</code>)</h2>
-      <p>Pure-NumPy vectorized scoring (2-bit information content or normalized frequencies) with optional matplotlib rendering (<code>pip install "coralsnake[plot]"</code>):</p>
-<pre><code># Machine-readable position x base score matrix (no matplotlib required)
-coralsnake logo -i motifs.tsv --matrix logo_scores.tsv
+            <rect x="480" y="32" width="140" height="32" rx="6" fill="#fde68a" stroke="#d97706" stroke-width="1.4"/>
+            <text x="550" y="52" text-anchor="middle" font-size="11" font-weight="800" fill="#78350f">3&prime;UTR</text>
 
-# Publication SVG/PNG figure
-coralsnake logo -i motifs.tsv -o logo.svg</code></pre>
+            <text x="698" y="42" text-anchor="middle" font-size="10" font-weight="700" fill="var(--cs-muted)">Intronic / Intergenic</text>
+
+            <!-- Pulsing variant site in CDS -->
+            <circle cx="335" cy="48" r="6" fill="#e11d48" stroke="#fff" stroke-width="1.6" class="anim-pulse"/>
+            <path d="M335 68 L335 104" stroke="#e11d48" stroke-width="2" class="anim-flow" marker-end="url(#a-arr)"/>
+
+            <!-- Variant effect resolution strip -->
+            <rect x="118" y="108" width="174" height="50" rx="9" fill="var(--cs-raise)" stroke="#0d9488"/>
+            <text x="205" y="129" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="var(--cs-heading)">Ref: GAC (Asp)</text>
+            <text x="205" y="146" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" fill="#e11d48">Alt: GAU / AAC</text>
+
+            <path d="M292 133 L334 133" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#a-arr)"/>
+
+            <rect x="338" y="108" width="150" height="50" rx="9" fill="rgba(16,185,129,0.14)" stroke="#059669"/>
+            <text x="413" y="129" text-anchor="middle" font-size="10.5" font-weight="800" fill="#059669">Synonymous</text>
+            <text x="413" y="146" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" fill="var(--cs-muted)">Asp &rarr; Asp</text>
+
+            <rect x="504" y="108" width="198" height="50" rx="9" fill="rgba(225,29,72,0.10)" stroke="#e11d48"/>
+            <text x="603" y="129" text-anchor="middle" font-size="10.5" font-weight="800" fill="#e11d48">Missense / Nonsense</text>
+            <text x="603" y="146" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" fill="var(--cs-muted)">Asp &rarr; Asn / STOP</text>
+          </svg>
+        </div>
+      </div>
+
+<pre><code>coralsnake annotate -i sites.tsv -o annotated.tsv --reference-gtf annotation.gtf -c 1,2,3 -H
+coralsnake annotate -i variants.tsv -o effects.tsv --reference-gtf annotation.gtf --reference-transcript genome.fa -s -a</code></pre>
+
+      <!-- Animated Diagram 8: Strand-Aware Motif -> 2-bit Logo -->
+      <div class="diagram-card reveal">
+        <div class="diagram-header">
+          <span class="diagram-title"><span class="live-dot"></span> Strand-Aware Motif Extraction &rarr; Zero-Copy 2-bit Logo</span>
+          <button type="button" class="diagram-ctrl" data-toggle-anim="logo-flow-svg">Pause</button>
+        </div>
+        <div class="diagram-body">
+          <svg id="logo-flow-svg" viewBox="0 0 820 174" role="img" aria-label="Animated pipeline from genomic sites through strand-aware sliding-window FASTA extraction and zero-copy T to U encoding to a 2-bit DRACH sequence logo">
+            <defs>
+              <marker id="l-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M0 1 L10 5 L0 9 z" fill="#0d9488"/>
+              </marker>
+            </defs>
+            <!-- Step 1: Sliding window fetch -->
+            <rect x="16" y="26" width="218" height="122" rx="11" fill="var(--cs-bg-soft)" stroke="var(--cs-border)"/>
+            <text x="125" y="48" text-anchor="middle" font-size="11" font-weight="800" fill="var(--cs-primary-strong)">1. Sliding-Window FASTA</text>
+            <text x="125" y="76" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="12" font-weight="700" fill="var(--cs-heading)">+ : G G <tspan fill="#e11d48">[A]</tspan> C T</text>
+            <text x="125" y="100" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="12" font-weight="700" fill="var(--cs-heading)">- : rc(A G <tspan fill="#e11d48">[T]</tspan> C C)</text>
+            <text x="125" y="128" text-anchor="middle" font-size="9.5" fill="var(--cs-muted)">N-padded at contig ends</text>
+
+            <path d="M234 87 L278 87" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#l-arr)"/>
+
+            <!-- Step 2: Zero-copy LUT + bincount -->
+            <rect x="282" y="34" width="214" height="106" rx="11" fill="#0d9488"/>
+            <text x="389" y="64" text-anchor="middle" font-size="11.5" font-weight="800" fill="#fff">2. Vectorized Mlogo</text>
+            <text x="389" y="86" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" fill="#ccfbf1">uint8 LUT (zero-copy T&rarr;U)</text>
+            <text x="389" y="106" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" fill="#ccfbf1">np.bincount &middot; 2-bit entropy</text>
+            <text x="389" y="126" text-anchor="middle" font-size="9.5" fill="#99f6e4">pure NumPy (no matplotlib needed)</text>
+
+            <path d="M496 87 L540 87" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#l-arr)"/>
+
+            <!-- Step 3: Rendered DRACH Logo -->
+            <rect x="544" y="26" width="260" height="122" rx="11" fill="var(--cs-bg-soft)" stroke="#059669" stroke-width="1.4"/>
+            <text x="674" y="48" text-anchor="middle" font-size="11" font-weight="800" fill="#059669">3. Score Matrix / SVG Logo</text>
+            <line x1="568" y1="130" x2="780" y2="130" stroke="var(--cs-border-strong)" stroke-width="1.4"/>
+            <text x="592" y="128" text-anchor="middle" font-size="34" font-weight="900" fill="#ea580c">G</text>
+            <text x="592" y="99"  text-anchor="middle" font-size="14" font-weight="800" fill="#dc2626">A</text>
+            <text x="633" y="128" text-anchor="middle" font-size="42" font-weight="900" fill="#ea580c">G</text>
+            <text x="633" y="91"  text-anchor="middle" font-size="16" font-weight="800" fill="#dc2626">A</text>
+            <text x="674" y="128" text-anchor="middle" font-size="56" font-weight="900" fill="#dc2626">A</text>
+            <text x="715" y="128" text-anchor="middle" font-size="50" font-weight="900" fill="#2563eb">C</text>
+            <text x="756" y="128" text-anchor="middle" font-size="32" font-weight="900" fill="#15803d">U</text>
+            <text x="756" y="101" text-anchor="middle" font-size="14" font-weight="800" fill="#dc2626">A</text>
+          </svg>
+        </div>
+      </div>
+
+<pre><code>coralsnake motif -i sites.tsv -o motifs.tsv -f genome.fa -n 2,3 -c 1,2,3
+coralsnake logo -i motifs.tsv --matrix logo_scores.tsv -o logo.svg</code></pre>
 
     </main>
     <footer class="site-footer">
-      <span>Coralsnake &mdash; Exon-aware RNA analysis pipeline &middot; GPL-3.0</span>
-      <span>Part of the <a href="https://github.com/y9c/litmus" target="_blank" rel="noopener">LITMUS</a> &amp; <a href="https://github.com/y9c/prismalign" target="_blank" rel="noopener">PrismAlign</a> ecosystem</span>
+      <span>Coralsnake v0.4.0 &mdash; Exon-aware RNA analysis &middot; GPL-3.0</span>
+      <span>Part of <a href="https://github.com/y9c/litmus" target="_blank" rel="noopener">LITMUS</a> &amp; <a href="https://github.com/y9c/prismalign" target="_blank" rel="noopener">PrismAlign</a></span>
     </footer>
   </div>
 </div>
-<script src="assets/js/site.js?v=4" defer></script>
+<script src="assets/js/site.js?v=5" defer></script>
 </body>
 </html>
