@@ -5,7 +5,7 @@
 
 <p align="center">
     <picture>
-        <img alt="coralsnake logo" src="https://coralsnake.yech.science/coralsnake_DNA.png" style="width: 50%">
+        <img alt="coralsnake logo" src="https://coralsnake.yech.science/coralsnake_logo.svg?v=3" style="width: 52%">
     </picture>
 </p>
 
@@ -25,7 +25,7 @@ intronic / intergenic) and calls the variant effect, **metagene** profiles how
 sites distribute across 5'UTR / CDS / 3'UTR, **motif** fetches the strand-aware
 reference motif around each site, and **logo** renders a DNA/RNA sequence logo.
 
-<img src="https://coralsnake.yech.science/coralsnake_overview.svg?v=2" alt="Coralsnake pipeline overview" style="width: 720px; max-width: 100%;" />
+<img src="https://coralsnake.yech.science/coralsnake_overview.svg?v=3" alt="Coralsnake pipeline overview" style="width: 720px; max-width: 100%;" />
 
 Projected BAM records retain the original transcript alignment in `TX`
 (transcript ID, signed zero-based start, CIGAR) and, when available, gene

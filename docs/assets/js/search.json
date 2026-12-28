@@ -1,0 +1,27 @@
+[
+  {
+    "title": "Home \u2014 Coralsnake",
+    "url": "index.html",
+    "content": "coralsnake exon-aware RNA analysis pipeline install prepare liftover t2g g2t qc annotate metagene motif logo"
+  },
+  {
+    "title": "CLI Reference",
+    "url": "cli.html",
+    "content": "reference list download genome export refine prepare liftover table qc stranded annotate motif coordinate logo"
+  },
+  {
+    "title": "Metagene & RNA-seq QC",
+    "url": "metagene.html",
+    "content": "metagene metagene-point reference-point start_codon stop_codon tss tes exon_junction rnaseqc 3 prime bias fragment sizes TPM rRNA sense rate"
+  },
+  {
+    "title": "Annotate, Motif & Sequence Logo",
+    "url": "variant.html",
+    "content": "annotate reference-gtf annotation table 5UTR CDS 3UTR intronic intergenic variant effect motif padding Mlogo 2-bit matrix"
+  },
+  {
+    "title": "Python API & Architecture",
+    "url": "api.html",
+    "content": "load_sites load_gtf load_reference prepare_exon_index map_to_transcripts normalize_positions map_to_local run_rnaseqc Mlogo seqops ruranges polars"
+  }
+]
