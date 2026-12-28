@@ -47,32 +47,27 @@ def load_sites(
             f"(e.g. '1,2,3' for Chrom,Site,Strand or '1,2,3,6' for Chrom,Start,End,Strand)"
         )
 
-    meta_col_names = [colnames[i] for i in meta_col_index]
     # Rename any header named exactly Chromosome/Start/End/Strand so the alias
     # assignment below cannot collide with it.
     newnames = [
         "_original_" + col if col in ["Chromosome", "Start", "End", "Strand"] else col
         for col in colnames
     ]
-    # The meta columns' names AFTER the rename (schema_overrides are keyed by
-    # the pre-rename names, the with_columns aliases by the post-rename names).
     meta_col_names_renamed = [newnames[i] for i in meta_col_index]
-
-    df = pl.scan_csv(
-        input_file_name,
-        separator=separator,
-        has_header=with_header,
-        new_columns=newnames,
-        schema_overrides={meta_col_names[0]: pl.Utf8, meta_col_names[-1]: pl.Utf8},
-        infer_schema_length=0,
-    )
+    rename_map = {old: new for old, new in zip(colnames, newnames) if old != new}
+    if rename_map:
+        df = df.rename(rename_map)
 
     if len(meta_col_names_renamed) == 4:
         df = df.with_columns(
-            pl.col(meta_col_names_renamed[0]).alias("Chromosome"),
-            pl.col(meta_col_names_renamed[1]).alias("Start"),
-            pl.col(meta_col_names_renamed[2]).alias("End"),
-            pl.col(meta_col_names_renamed[3]).alias("Strand"),
+            pl.col(meta_col_names_renamed[0]).cast(pl.Utf8).alias("Chromosome"),
+            pl.col(meta_col_names_renamed[1])
+            .cast(pl.Int64, strict=False)
+            .alias("Start"),
+            pl.col(meta_col_names_renamed[2])
+            .cast(pl.Int64, strict=False)
+            .alias("End"),
+            pl.col(meta_col_names_renamed[3]).cast(pl.Utf8).alias("Strand"),
         )
     elif len(meta_col_names_renamed) == 3:
         # The site column is a genomic coordinate; cast it explicitly so the
@@ -81,10 +76,10 @@ def load_sites(
         # strict=False cast used for score/weight columns downstream.
         site_col = pl.col(meta_col_names_renamed[1]).cast(pl.Int64, strict=False)
         df = df.with_columns(
-            pl.col(meta_col_names_renamed[0]).alias("Chromosome"),
+            pl.col(meta_col_names_renamed[0]).cast(pl.Utf8).alias("Chromosome"),
             (site_col - 1).alias("Start"),
             site_col.alias("End"),
-            pl.col(meta_col_names_renamed[2]).alias("Strand"),
+            pl.col(meta_col_names_renamed[2]).cast(pl.Utf8).alias("Strand"),
         )
     else:
         raise ValueError("meta_col_index must specify either 3 or 4 column indices")

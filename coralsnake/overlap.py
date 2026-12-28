@@ -162,14 +162,15 @@ def annotate_with_features(
     # Grouping by the row index (not the coordinate triple) keeps duplicate
     # input rows (same coordinates, different weights) as separate outputs.
     df = (
-        df_joined.sort("Overlap", descending=True)
+        df_joined.sort(["Overlap", "feature_idx"], descending=[True, False])
         .group_by("input_idx", maintain_order=True)
         .first()
     )
 
+    strand_col = "Strand_b" if "Strand_b" in df.columns else "Strand"
     # Calculate position within feature
     df = df.with_columns(
-        pl.when(pl.col("Strand_b") == "+")
+        pl.when(pl.col(strand_col) == "+")
         .then(
             ((pl.col("Start") + pl.col("End")) // 2).clip(
                 pl.col("Start_b"), pl.col("End_b")
@@ -185,7 +186,7 @@ def annotate_with_features(
         .alias("_midpoint_offset")
     ).with_columns(
         (
-            pl.col("_midpoint_offset") / pl.col("len_of_feature")
+            pl.col("_midpoint_offset") / pl.col("len_of_feature").clip(1, None)
             + pl.col("frac_of_feature")
         ).alias("d")
     )
@@ -239,23 +240,25 @@ def annotate_with_features(
     )
 
     if annot_name:
-        df = df.with_columns(pl.col("Name_b").alias("Name"))
+        name_col = "Name_b" if "Name_b" in df.columns else "Name"
+        df = df.with_columns(pl.col(name_col).alias("Name"))
 
     # Calculate bin statistics for each weight column
     weight_cols = [c for c in df.columns if c.startswith("Weight_")]
     df_list = []
 
     if len(weight_cols) > 0:
-        for c in weight_cols:
-            df_list.append(
-                calculate_bin_statistics(
-                    df["d_norm"].to_numpy(),
-                    weights=df[c].fill_null(0).to_numpy(),
-                    num_bins=bin_number,
-                    bin_range=(0, 1),
-                    suffix="_" + c.replace("Weight_", ""),
-                )
+        for i, c in enumerate(weight_cols):
+            part = calculate_bin_statistics(
+                df["d_norm"].to_numpy(),
+                weights=df[c].fill_null(0).to_numpy(),
+                num_bins=bin_number,
+                bin_range=(0, 1),
+                suffix="_" + c.replace("Weight_", ""),
             )
+            if i > 0:
+                part = part.drop("index")
+            df_list.append(part)
     else:
         df_list.append(
             calculate_bin_statistics(

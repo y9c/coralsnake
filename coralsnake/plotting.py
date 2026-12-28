@@ -72,7 +72,7 @@ def plot_profile(
         ax.plot(x, y, linewidth=2.0, label=col.removeprefix(prefix + "_"))
         if len(metric_cols) == 1:
             ax.fill_between(x, 0, y, alpha=0.22)
-    if len(metric_cols) == 1:
+    if len(metric_cols) > 1:
         ax.legend(frameon=False, loc="upper right")
 
     # Region boundaries
@@ -100,7 +100,8 @@ def plot_profile(
     L, R, TOP, BOT = 0.11, 0.97, 0.92, 0.30
     fig.subplots_adjust(left=L, right=R, top=TOP, bottom=BOT)
     W = R - L
-    fx = lambda v: L + v * W  # data-x (0..1) -> figure-x
+    def fx(v):
+        return L + v * W  # data-x (0..1) -> figure-x
 
     if gene_model:
         # Hide the axis tick labels (we draw them, plus the gene model, below),
@@ -150,7 +151,7 @@ def plot_profile(
         ax.set_xlabel("Normalized Gene Position", fontsize=10)
 
     plt.savefig(output_path, dpi=300, bbox_inches="tight")
-    plt.close()
+    plt.close(fig)
 
 
 def plot_profile_point(
@@ -190,7 +191,7 @@ def plot_profile_point(
         ax.plot(x, y, linewidth=2.0, label=col.removeprefix(prefix + "_"))
         if len(metric_cols) == 1:
             ax.fill_between(x, 0, y, alpha=0.22)
-    if len(metric_cols) == 1:
+    if len(metric_cols) > 1:
         ax.legend(frameon=False, loc="upper right")
 
     ax.axvline(0, color="k", ls="--", lw=1.0, alpha=0.6)
@@ -200,4 +201,4 @@ def plot_profile_point(
     ax.grid(alpha=0.2)
 
     plt.savefig(output_path, dpi=300, bbox_inches="tight")
-    plt.close()
+    plt.close(fig)

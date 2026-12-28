@@ -6,12 +6,17 @@
 #
 # Created: 2023-03-08 20:46
 
+import inspect
 import os
 
 import polars as pl
 from ruranges.numpy import overlaps
 
 from .utils import get_cache_dir, get_file_hash, interval_groups, setup_rich_logger
+
+_EXPLODE_SUPPORTS_EMPTY_AS_NULL = (
+    "empty_as_null" in inspect.signature(pl.DataFrame.explode).parameters
+)
 
 # Rich logger (logs to stderr so piped stdout stays clean).
 logger = setup_rich_logger(__name__)
@@ -64,9 +69,12 @@ def prepare_exon_ref(gtf_file: str) -> pl.DataFrame:
                 )
             )
         )
-        # Polars 1.30–1.33 lack empty_as_null. The key filter below
-        # also removes the null row produced by an empty attribute list.
-        .explode("attribute")
+        # Polars 1.30–1.33 lack empty_as_null; pass it on newer Polars to avoid
+        # the Polars 2.0 DeprecationWarning while keeping identical semantics.
+        .explode(
+            "attribute",
+            **({"empty_as_null": True} if _EXPLODE_SUPPORTS_EMPTY_AS_NULL else {}),
+        )
         .unnest("attribute")
         .filter(
             pl.col("attribute_key").is_in(

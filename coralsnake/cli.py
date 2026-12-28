@@ -1027,10 +1027,10 @@ def metagene(
         raise click.ClickException(
             "Input file is required for analysis (use -i/--input)"
         )
-    if not output_file and not output_score and not export_profile:
+    if not output_file and not output_score and not export_profile and not output_figure:
         raise click.ClickException(
             "Output file is required for analysis (use -o/--output, "
-            "-s/--output-score or --export-profile)"
+            "-s/--output-score, -p/--output-figure or --export-profile)"
         )
 
     if reference and gtf:
@@ -1082,17 +1082,22 @@ def metagene(
 
     if bins <= 0:
         raise click.ClickException("--bins must be a positive integer")
-    if weight_col_index and max(weight_col_index) >= len(input_df.columns):
+    if weight_col_index and (
+        min(weight_col_index) < 0 or max(weight_col_index) >= len(input_df.columns)
+    ):
         raise click.ClickException(
-            f"--weight-columns references column {max(weight_col_index) + 1} but the "
-            f"input has only {len(input_df.columns)} column(s)"
+            f"--weight-columns references invalid column index for input with "
+            f"{len(input_df.columns)} column(s)"
         )
 
     import polars as pl
+    from .annotation import prepare_exon_index
 
     if profile_only:
-        # Only the transcript coordinates enter unweighted profiles. Bound
-        # transient joins and calculate region splits globally after concatenation.
+        # Only the transcript coordinates enter unweighted profiles. Pre-index
+        # exon_ref once, bound transient joins across chunks, and calculate
+        # region splits globally after concatenation.
+        exon_index = prepare_exon_index(exon_ref)
         columns = [
             "transcript_id",
             "transcript_length",
@@ -1104,12 +1109,16 @@ def metagene(
         annotated_df = (
             pl.concat(
                 [
-                    map_to_transcripts(chunk, exon_ref).select(columns)
+                    map_to_transcripts(chunk, exon_ref, exon_index=exon_index).select(
+                        columns
+                    )
                     for chunk in input_df.iter_slices(65536)
                 ]
             )
             if input_df.height
-            else map_to_transcripts(input_df, exon_ref).select(columns)
+            else map_to_transcripts(input_df, exon_ref, exon_index=exon_index).select(
+                columns
+            )
         )
     else:
         annotated_df = map_to_transcripts(input_df, exon_ref)
@@ -1126,9 +1135,9 @@ def metagene(
         if normalize:
             expr = expr / pl.col("transcript_length")
         if score_transform == "log2":
-            expr = expr.log(2.0)
+            expr = pl.when(expr > 0).then(expr.log(2.0)).otherwise(None)
         elif score_transform == "log10":
-            expr = expr.log(10.0)
+            expr = pl.when(expr > 0).then(expr.log(10.0)).otherwise(None)
         annotated_df = annotated_df.with_columns(expr.alias(wc))
     if weight_names:
         if len(weight_names) != len(weight_cols):
@@ -1219,7 +1228,9 @@ def metagene(
         smooth_cols = [c for c in gene_bins.columns if c != "feature_midpoint"]
         gene_bins = gene_bins.with_columns(
             [
-                pl.col(c).rolling_mean(window_size=smooth, center=True)
+                pl.col(c).rolling_mean(
+                    window_size=smooth, center=True, min_samples=1
+                )
                 for c in smooth_cols
             ]
         )
@@ -1444,9 +1455,9 @@ def metagene_point(
 
     if not input_file:
         raise click.ClickException("Input file is required (use -i/--input)")
-    if not output_file and not output_score and not export_profile:
+    if not output_file and not output_score and not export_profile and not output_figure:
         raise click.ClickException(
-            "Output file is required (use -o/--output, -s/--output-score or --export-profile)"
+            "Output file is required (use -o/--output, -s/--output-score, -p/--output-figure or --export-profile)"
         )
     if reference and gtf:
         raise click.ClickException("Cannot specify both --reference and --gtf options")
@@ -1491,10 +1502,12 @@ def metagene_point(
     )
     click.echo(f"Loaded {len(input_df)} input sites")
 
-    if weight_col_index and max(weight_col_index) >= len(input_df.columns):
+    if weight_col_index and (
+        min(weight_col_index) < 0 or max(weight_col_index) >= len(input_df.columns)
+    ):
         raise click.ClickException(
-            f"--weight-columns references column {max(weight_col_index) + 1} but the "
-            f"input has only {len(input_df.columns)} column(s)"
+            f"--weight-columns references invalid column index for input with "
+            f"{len(input_df.columns)} column(s)"
         )
 
     annotated_df = map_to_transcripts(input_df, exon_ref)
@@ -1506,9 +1519,9 @@ def metagene_point(
         if normalize:
             expr = expr / pl.col("transcript_length")
         if score_transform == "log2":
-            expr = expr.log(2.0)
+            expr = pl.when(expr > 0).then(expr.log(2.0)).otherwise(None)
         elif score_transform == "log10":
-            expr = expr.log(10.0)
+            expr = pl.when(expr > 0).then(expr.log(10.0)).otherwise(None)
         annotated_df = annotated_df.with_columns(expr.alias(wc))
     if weight_names:
         if len(weight_names) != len(weight_cols):
@@ -1531,7 +1544,7 @@ def metagene_point(
         metric=metric,
     )
     click.echo(
-        f"✓ Reference point '{reference_point}' [{span_before:+d}, +{span_after}]: "
+        f"✓ Reference point '{reference_point}' [{-span_before:+d}, +{span_after}]: "
         f"{n_dropped} sites dropped (outside span / no feature)"
     )
 
@@ -1541,7 +1554,9 @@ def metagene_point(
         ]
         gene_bins = gene_bins.with_columns(
             [
-                pl.col(c).rolling_mean(window_size=smooth, center=True)
+                pl.col(c).rolling_mean(
+                    window_size=smooth, center=True, min_samples=1
+                )
                 for c in smooth_cols
             ]
         )
@@ -1625,6 +1640,9 @@ def logo(motifs, input_file, output_file, weights, t2u, to2bit, normed, matrix_f
     if output_file:
         _require_plotting()
 
+    if not output_file and not matrix_file:
+        raise click.ClickException("Provide --output and/or --matrix")
+
     motifs_list = []
     motif_weights = []
     if input_file is not None:
@@ -1648,7 +1666,10 @@ def logo(motifs, input_file, output_file, weights, t2u, to2bit, normed, matrix_f
         if getattr(input_file, "name", "") != "-":
             input_file.close()
     for m in motifs:
-        motifs_list.extend([x.strip() for x in m.split(",") if x.strip()])
+        added = [x.strip() for x in m.split(",") if x.strip()]
+        motifs_list.extend(added)
+        if input_file is not None:
+            motif_weights.extend([1.0] * len(added))
 
     if len(motifs_list) == 0:
         raise click.ClickException("No motifs provided (use -m/--motifs or -i/--input)")

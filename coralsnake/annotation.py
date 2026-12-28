@@ -7,40 +7,14 @@ import numpy as np
 import polars as pl
 from ruranges.numpy import overlaps
 
-from .utils import interval_groups
 
-
-def map_to_transcripts(
-    input_sites: pl.DataFrame, exon_ref: pl.DataFrame
-) -> pl.DataFrame:
-    """
-    Annotate input sites with transcript information using exon reference.
-    Returns a Polars DataFrame with transcript mapping.
-    """
-    # Add row index to input sites for later joining
-    input_sites_indexed = input_sites.with_row_index("_tmp_row_index")
-
-    # ruranges requires integer coordinate arrays. A nullable Int column (which
-    # arises when a site coordinate failed to parse) is realised by numpy as
-    # float64-with-NaN, which ruranges rejects. Drop sites without a finite
-    # integer position from the overlap search, but keep their row index so the
-    # final left-join still returns them (as unmapped/null annotations).
-    # ``_pos`` is the positional index the overlap search returns (``input_idx``
-    # indexes this filtered frame); ``_tmp_row_index`` is carried through to the
-    # final left-join against the full input.
-    sites_ok = input_sites_indexed.filter(
-        pl.col("Start").is_not_null() & pl.col("End").is_not_null()
-    ).with_row_index("_pos")
-
-    # The best transcript per gene (min transcript_level, then max
-    # transcript_length, then min transcript_id) is a property of the
-    # reference: those three attributes are constant across a transcript's
-    # exons. Resolve it ONCE, then restrict the overlap search itself to the
-    # best transcripts' exons. That avoids the site x isoform blow-up in the
-    # overlap output and the joins (the old code sorted the whole expanded
-    # frame to pick a best transcript, and its peak memory was the bottleneck).
-    # Verified equivalent: a site maps to the same (gene, transcript) set either
-    # way.
+def prepare_exon_index(exon_ref: pl.DataFrame) -> dict:
+    """Pre-compute the best-transcript exon index once for reuse across chunks."""
+    if exon_ref.height == 0:
+        raise ValueError(
+            "Reference contains no exons; cannot map any input sites. "
+            "Check the reference/GTF."
+        )
     best_tx = (
         exon_ref.sort(
             ["gene_id", "transcript_level", "transcript_length", "transcript_id"],
@@ -50,46 +24,86 @@ def map_to_transcripts(
         .first()
         .select(["gene_id", "transcript_id"])
     )
-    exon_ref_best = exon_ref.filter(
-        pl.col("transcript_id").is_in(best_tx["transcript_id"].to_list())
-    )
-    exon_indexed = exon_ref_best.with_row_index("exon_idx")
-
-    # Prepare arrays for overlap detection
-    input_starts = sites_ok["Start"].cast(pl.Int64).to_numpy()
-    input_ends = sites_ok["End"].cast(pl.Int64).to_numpy()
-    input_chroms = sites_ok["Chromosome"].to_numpy()
-    input_strands = sites_ok["Strand"].to_numpy()
-
-    exon_starts = exon_indexed["Start"].cast(pl.Int64).to_numpy()
-    exon_ends = exon_indexed["End"].cast(pl.Int64).to_numpy()
-    exon_chroms = exon_indexed["Chromosome"].to_numpy()
-    exon_strands = exon_indexed["Strand"].to_numpy()
-
-    # Create group IDs combining chromosome and strand for strand-aware overlaps
-    input_labels = np.char.add(input_chroms.astype(str), input_strands.astype(str))
-    exon_labels = np.char.add(exon_chroms.astype(str), exon_strands.astype(str))
-    input_groups, exon_groups = interval_groups(input_labels, exon_labels)
-
-    # Find overlaps
-    idx_exon, idx_input = overlaps(
-        starts=exon_starts,
-        ends=exon_ends,
-        starts2=input_starts,
-        ends2=input_ends,
-        groups=exon_groups,
-        groups2=input_groups,
-    )
-
-    # No overlaps is a valid outcome (e.g. every site is intergenic, or on a
-    # contig absent from the reference): those sites come back as unmapped/null
-    # annotations via the left-join below, matching the function's contract.
-    # Only an empty reference itself is a configuration error.
-    if len(exon_indexed) == 0:
+    exon_indexed = exon_ref.join(
+        best_tx, on=["gene_id", "transcript_id"], how="semi"
+    ).with_row_index("exon_idx")
+    if exon_indexed.height == 0:
         raise ValueError(
             "Reference contains no exons; cannot map any input sites. "
             "Check the reference/GTF."
         )
+    exon_starts = exon_indexed["Start"].cast(pl.Int64).to_numpy()
+    exon_ends = exon_indexed["End"].cast(pl.Int64).to_numpy()
+    exon_chroms = exon_indexed["Chromosome"].to_numpy()
+    exon_strands = exon_indexed["Strand"].to_numpy()
+    exon_labels = np.char.add(exon_chroms.astype(str), exon_strands.astype(str))
+    uniq_labels, exon_groups = np.unique(exon_labels, return_inverse=True)
+    label_to_id = {lab: idx for idx, lab in enumerate(uniq_labels.tolist())}
+    return {
+        "exon_indexed": exon_indexed,
+        "starts": exon_starts,
+        "ends": exon_ends,
+        "groups": exon_groups.astype(np.uint32, copy=False),
+        "label_to_id": label_to_id,
+    }
+
+
+def map_to_transcripts(
+    input_sites: pl.DataFrame,
+    exon_ref: pl.DataFrame,
+    *,
+    exon_index: dict | None = None,
+) -> pl.DataFrame:
+    """
+    Annotate input sites with transcript information using exon reference.
+    Returns a Polars DataFrame with transcript mapping.
+    """
+    if exon_index is None:
+        exon_index = prepare_exon_index(exon_ref)
+
+    exon_indexed = exon_index["exon_indexed"]
+    exon_starts = exon_index["starts"]
+    exon_ends = exon_index["ends"]
+    exon_groups = exon_index["groups"]
+    label_to_id = exon_index["label_to_id"]
+
+    # Add row index to input sites for later joining
+    input_sites_indexed = input_sites.with_row_index("_tmp_row_index")
+
+    # ruranges requires integer coordinate arrays. A nullable Int column (which
+    # arises when a site coordinate failed to parse) is realised by numpy as
+    # float64-with-NaN, which ruranges rejects. Drop sites without a finite
+    # integer position from the overlap search, but keep their row index so the
+    # final left-join still returns them (as unmapped/null annotations).
+    sites_ok = input_sites_indexed.filter(
+        pl.col("Start").is_not_null() & pl.col("End").is_not_null()
+    ).with_row_index("_pos")
+
+    # Prepare arrays for overlap detection
+    input_starts = sites_ok["Start"].cast(pl.Int64).to_numpy()
+    input_ends = sites_ok["End"].cast(pl.Int64).to_numpy()
+    if len(input_starts):
+        input_chroms = sites_ok["Chromosome"].to_numpy()
+        input_strands = sites_ok["Strand"].to_numpy()
+        input_labels = np.char.add(input_chroms.astype(str), input_strands.astype(str))
+        miss = len(label_to_id)
+        input_groups = np.fromiter(
+            (label_to_id.get(x, miss) for x in input_labels.tolist()),
+            dtype=np.uint32,
+            count=len(input_labels),
+        )
+        # Find overlaps
+        idx_exon, idx_input = overlaps(
+            starts=exon_starts,
+            ends=exon_ends,
+            starts2=input_starts,
+            ends2=input_ends,
+            groups=exon_groups,
+            groups2=input_groups,
+        )
+    else:
+        idx_exon = np.empty(0, dtype=np.int64)
+        idx_input = np.empty(0, dtype=np.int64)
 
     # Build overlapping pairs dataframe
     overlaps_df = pl.DataFrame(
@@ -199,6 +213,8 @@ def calculate_gene_splits(
         .drop_nulls()
         .unique()
     )
+    if df.height == 0:
+        return (0.0, 0.0, 0.0)
     if split_strategy == "mean":
         # Cast to numeric first to ensure we get numeric types
         start_mean = df.select(pl.col("start_codon_pos").cast(pl.Float64).mean()).item()
@@ -228,6 +244,9 @@ def calculate_gene_splits(
     else:
         raise ValueError(f"Unknown split_strategy: {split_strategy}")
 
+    len_5utr = max(0.0, len_5utr)
+    len_cds = max(0.0, len_cds)
+    len_3utr = max(0.0, len_3utr)
     len_total = len_5utr + len_cds + len_3utr
     if len_total == 0:
         return (0.0, 0.0, 0.0)
@@ -352,10 +371,7 @@ def normalize_positions(
         gene_splits = calculate_gene_splits(annotated_sites, split_strategy)
 
     gene_bins = (
-        annotated_sites.with_columns(
-            transcript_pos=(pl.col("transcript_start") + pl.col("transcript_end")) // 2
-        )
-        .filter(
+        annotated_sites_bins.filter(
             pl.col("transcript_pos").is_not_null()
             & pl.col("start_codon_pos").is_not_null()
             & pl.col("stop_codon_pos").is_not_null()
@@ -385,12 +401,6 @@ def normalize_positions(
                     1, None
                 )
                 * gene_splits[1]
-            )
-        )
-        .with_columns(feature_weight=pl.lit(1.0))
-        .with_columns(
-            feature_bin=pl.col("feature_pos").cut(
-                breaks=region_aligned_breaks(gene_splits, bin_number).tolist()
             )
         )
     )
@@ -630,8 +640,7 @@ def show_summary_stats(df: pl.DataFrame) -> str:
         feature_dist.append(f"{feature_type}: {count} sites ({percentage:.1f}%)")
 
     # Calculate position statistics
-    feature_positions = df["feature_pos"]
-    pos_stats = []
+    feature_positions = df["feature_pos"].drop_nulls()
     if len(feature_positions) > 0:
         pos_stats = [
             f"Mean: {feature_positions.mean():.3f}",

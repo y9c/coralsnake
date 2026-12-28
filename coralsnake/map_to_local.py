@@ -133,9 +133,10 @@ def map_to_local(
     # ruranges requires integer coordinate arrays; a nullable Int query column
     # (e.g. a site coordinate that failed to parse) becomes float64-with-NaN in
     # numpy, which ruranges rejects. Drop rows without a finite position.
+    # _qpos is the 0..M-1 positional index returned by overlaps().
     query_ok = query_indexed.filter(
         pl.col("Start").is_not_null() & pl.col("End").is_not_null()
-    )
+    ).with_row_index("_qpos")
 
     # Prepare arrays for overlap detection
     query_starts = query_ok["Start"].cast(pl.Int64).to_numpy()
@@ -186,13 +187,13 @@ def map_to_local(
     # Build overlapping pairs dataframe
     overlaps_df = pl.DataFrame(
         {
-            "_query_idx": idx_query,
+            "_qpos": idx_query,
             "_ref_idx": idx_ref,
         }
     )
 
     # Join with original dataframes
-    result = overlaps_df.join(query_ok, on="_query_idx").join(
+    result = overlaps_df.join(query_ok, on="_qpos").join(
         ref_indexed, on="_ref_idx", suffix="_ref"
     )
 
