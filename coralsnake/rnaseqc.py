@@ -445,11 +445,12 @@ def run_rnaseqc(
                 sample = sample[: -len(suf)]
                 break
 
+    strand_mode = None
     if stranded:
-        s = str(stranded).lower()
-        if s not in ("rf", "fr"):
-            raise ValueError("--stranded must be in {'RF','RF','rf','fr'}")
-    use_strand = stranded is not None
+        strand_mode = str(stranded).lower()
+        if strand_mode not in ("rf", "fr"):
+            raise ValueError("--stranded must be in {'RF','FR','rf','fr'}")
+    use_strand = strand_mode is not None
 
     arrays, gene_info = _build_features(gtf, stranded=use_strand)
     ex_f, g_f = arrays["exon"], arrays["gene"]
@@ -459,11 +460,11 @@ def run_rnaseqc(
 
     # BAM contigs must overlap the annotation.
     bam_refs = set(bam_handle.references)
-    gtf_refs = set(ex_f["label"]) | set(g_f["label"])
+    gtf_labels = set(ex_f["label"]) | set(g_f["label"])
     if use_strand:
-        gtf_refs = {lab[:-1] for lab in gtf_refs}
+        gtf_refs = {lab[:-1] for lab in gtf_labels}
     else:
-        gtf_refs = set(lab for lab in ex_f["label"]) | set(lab for lab in g_f["label"])
+        gtf_refs = set(gtf_labels)
     if not (bam_refs & gtf_refs):
         bam_handle.close()
         raise ValueError("BAM shares no contigs with the GTF annotation.")
@@ -511,7 +512,7 @@ def run_rnaseqc(
     totals_by_read = defaultdict(int)
     read_length = 0
     globin = np.array([gene_info.get(g, (g,))[0] in BLACKLISTED_GLOBINS for g in genes])
-    groups = {label: i for i, label in enumerate(gtf_refs)}
+    groups = {label: i for i, label in enumerate(gtf_labels)}
     for features in (ex_f, g_f):
         features["group"] = np.array(
             [groups[x] for x in features["label"]], dtype=np.uint32
@@ -604,7 +605,13 @@ def run_rnaseqc(
             rec_qname.append(read.query_name if high_q and flag & PAIRED else "")
             rec_tlen.append(abs(read.template_length) if flag & PAIRED else 0)
             b_read.extend([ridx] * len(blocks))
-            rstrand = "-" if flag & REVERSE else "+"
+            if use_strand:
+                is_second = bool(flag & PAIRED) and not bool(flag & FIRST_IN_PAIR)
+                is_rev = bool(flag & REVERSE)
+                tx_minus = (not is_rev if strand_mode == "rf" else is_rev) ^ is_second
+                rstrand = "-" if tx_minus else "+"
+            else:
+                rstrand = "-" if flag & REVERSE else "+"
             b_label.extend(
                 _block_label(read.reference_name, rstrand, use_strand) for _ in blocks
             )
@@ -668,9 +675,10 @@ def run_rnaseqc(
                 if len(ex_idx):
                     hit = b_read[blk]
                     exonic_any[hit] = True
-                    plus[hit] |= ex_f["strand"][ex_idx] == "+"
-                    minus[hit] |= ex_f["strand"][ex_idx] == "-"
-                    ribosomal[hit] |= ex_f["ribosomal"][ex_idx]
+                    # Avoid NumPy in-place `|=` on duplicate indices (last write wins).
+                    plus[hit[ex_f["strand"][ex_idx] == "+"]] = True
+                    minus[hit[ex_f["strand"][ex_idx] == "-"]] = True
+                    ribosomal[hit[ex_f["ribosomal"][ex_idx]]] = True
 
                     # a block is fully exonic when an exon covers it entirely
                     fc = (ex_f["start"][ex_idx] <= b_start[blk]) & (
@@ -734,9 +742,9 @@ def run_rnaseqc(
                 if len(gi):
                     hit2 = b_read[blk2]
                     intragenic[hit2] = True
-                    plus[hit2] |= g_f["strand"][gi] == "+"
-                    minus[hit2] |= g_f["strand"][gi] == "-"
-                    ribosomal[hit2] |= g_f["ribosomal"][gi]
+                    plus[hit2[g_f["strand"][gi] == "+"]] = True
+                    minus[hit2[g_f["strand"][gi] == "-"]] = True
+                    ribosomal[hit2[g_f["ribosomal"][gi]]] = True
 
         # ---- classification counts -------------------------------------------
         exonic_ct = int(do_exon.sum())
@@ -755,22 +763,23 @@ def run_rnaseqc(
             end2_antisense = int((sense_ok & ~rec_first & ~sense).sum())
 
         # ---- fragment sizes & 3' bias (from GTF exons + reads) ----------------
-        db.executemany(
-            "INSERT INTO candidates VALUES (?,?,?)",
-            _fragment_candidates(
-                n_reads,
-                b_read,
-                fc_blk,
-                fc_ex,
-                ex_f,
-                rec_paired,
-                rec_hq,
-                rec_qname,
-                rec_tlen,
-                per_read_total,
-                fragment_samples,
-            ),
-        )
+        if db is not None:
+            db.executemany(
+                "INSERT INTO candidates VALUES (?,?,?)",
+                _fragment_candidates(
+                    n_reads,
+                    b_read,
+                    fc_blk,
+                    fc_ex,
+                    ex_f,
+                    rec_paired,
+                    rec_hq,
+                    rec_qname,
+                    rec_tlen,
+                    per_read_total,
+                    fragment_samples,
+                ),
+            )
         totals_by_read["non_globin_dup"] += non_globin_dup
         totals_by_read["non_globin"] += non_globin
         totals_by_read["exonic_ct"] += exonic_ct
@@ -816,21 +825,34 @@ def run_rnaseqc(
         )
 
     # Temporary on-disk grouping keeps distant mates together without holding the BAM.
-    with bam_handle, closing(sqlite3.connect("")) as db:
-        db.execute("CREATE TABLE candidates(name TEXT, exon TEXT, size INTEGER)")
-        while True:
-            before = c["total"]
-            consume_batch(db)
-            if c["total"] - before < _BATCH:
-                break
-        frag_sizes = [
-            row[0]
-            for row in db.execute(
-                "SELECT size, MIN(rowid) FROM candidates GROUP BY name, exon "
-                "HAVING count(*)=2 ORDER BY size LIMIT ?",
-                (max(0, fragment_samples),),
-            )
-        ]
+    # Single-end / zero-sample runs skip SQLite entirely.
+    need_frags = (not unpaired) and fragment_samples > 0
+    if need_frags:
+        with bam_handle, closing(sqlite3.connect("")) as db:
+            db.execute("PRAGMA synchronous=OFF")
+            db.execute("PRAGMA journal_mode=OFF")
+            db.execute("CREATE TABLE candidates(name TEXT, exon TEXT, size INTEGER)")
+            while True:
+                before = c["total"]
+                consume_batch(db)
+                if c["total"] - before < _BATCH:
+                    break
+            frag_sizes = [
+                row[0]
+                for row in db.execute(
+                    "SELECT size, MIN(rowid) FROM candidates GROUP BY name, exon "
+                    "HAVING count(*)=2 ORDER BY size LIMIT ?",
+                    (max(0, fragment_samples),),
+                )
+            ]
+    else:
+        with bam_handle:
+            while True:
+                before = c["total"]
+                consume_batch(None)
+                if c["total"] - before < _BATCH:
+                    break
+        frag_sizes = []
     biases = []
     for i, diff in windows.items():
         if (
