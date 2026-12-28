@@ -119,18 +119,18 @@ def remap_to_genome(
     new_align.query_name = align.query_name
     new_align.flag = align.flag
 
-    if align.cigartuples is None:
+    cigar = align.cigartuples
+    if not cigar:
         raise ValueError("CIGAR string is required")
 
     if align.reference_start < 0 or align.reference_end > transcript.length:
         raise ValueError(
             f"{align.query_name}: alignment exceeds {align.reference_name}"
         )
-    if any(op == 3 for op, _ in align.cigartuples):
+    if any(op == 3 for op, _ in cigar):
         raise ValueError("Unexpected reference skip in transcript alignment")
-    stale = {"SA", "XA", "MC", "TX", "GX", "GN"}
     for key, value, kind in align.get_tags(with_value_type=True):
-        if key not in stale:
+        if key not in {"SA", "XA", "MC", "TX", "GX", "GN"}:
             new_align.set_tag(key, value, value_type=None if kind == "B" else kind)
     strand = "-" if align.is_reverse else "+"
     new_align.set_tag(
@@ -149,14 +149,14 @@ def remap_to_genome(
         new_align.query_qualities = (
             align.query_qualities[::-1] if align.query_qualities else None
         )
-        cigartuples = align.cigartuples[::-1]
+        cigartuples = cigar[::-1]
         if new_align.has_tag("MD"):
             new_align.set_tag("MD", reverse_md(new_align.get_tag("MD")))
         transcript_pos = transcript.length - align.reference_end
     else:
         new_align.query_sequence = align.query_sequence
         new_align.query_qualities = align.query_qualities
-        cigartuples = align.cigartuples
+        cigartuples = cigar
         transcript_pos = align.reference_start
 
     genome_pos, exon_index = transcript_to_genome(transcript_pos, transcript)
@@ -189,6 +189,25 @@ def remap_to_genome(
             pass  # mate position out of range: keep the chromosome only
     new_align.reference_start = genome_pos
 
+    new_align.mapping_quality = align.mapping_quality
+    if (
+        len(cigartuples) == 1
+        and cigartuples[0][0] in (0, 7, 8)
+        and 0
+        < cigartuples[0][1]
+        <= transcript.exons_forwards[exon_index].end - genome_pos
+    ):
+        new_align.cigartuples = cigartuples
+    else:
+        new_align.cigartuples = _project_cigar(
+            cigartuples, transcript, exon_index, genome_pos
+        )
+    if new_align.reference_end > header.get_reference_length(transcript.chrom):
+        raise ValueError(f"{align.query_name}: projection exceeds {transcript.chrom}")
+    return new_align
+
+
+def _project_cigar(cigartuples, transcript, exon_index, genome_pos):
     new_cigar = []
 
     def _append_cigar(c_op: int, c_len: int):
@@ -228,12 +247,7 @@ def remap_to_genome(
         else:  # Insertion, clipping or padding
             _append_cigar(op, length)
 
-    new_align.cigartuples = new_cigar
-    if new_align.reference_end > header.get_reference_length(transcript.chrom):
-        raise ValueError(f"{align.query_name}: projection exceeds {transcript.chrom}")
-    new_align.mapping_quality = align.mapping_quality
-
-    return new_align
+    return new_cigar
 
 
 def _set_mate(read, mate):
