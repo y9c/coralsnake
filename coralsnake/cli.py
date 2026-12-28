@@ -77,10 +77,10 @@ def _count_input_columns(path, with_header, separator):
     Returns the number of columns, or None if it cannot be determined
     (empty file or unreadable).
     """
-    import xopen
+    from .utils import open_text
 
     try:
-        with xopen.xopen(path, mode="r") as f:
+        with open_text(path, "r") as f:
             line = f.readline()
             if with_header:
                 line = f.readline()

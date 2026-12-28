@@ -94,7 +94,7 @@ def run_coordinate(
     keep_original,
 ):
     """Rename the chrom column of every input row."""
-    from xopen import xopen
+    from .utils import open_text as xopen
 
     col_sep = "\t"
     columns_index = [int(x) - 1 for x in str(columns).split(",")]

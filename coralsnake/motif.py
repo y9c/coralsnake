@@ -113,7 +113,7 @@ def run_motif(
     written back in the original input order. Validates every row up front so
     a malformed row aborts exactly where the sequential path would.
     """
-    from xopen import xopen
+    from .utils import open_text as xopen
 
     col_sep = "\t"
     columns_index = [int(x) - 1 for x in str(columns).split(",")]

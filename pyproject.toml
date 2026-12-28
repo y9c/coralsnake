@@ -12,18 +12,19 @@ dependencies = [
   "ruranges>=0.0.14",
   "numpy>=1.26",
   "polars>=1.30.0",
-  "pyfamsa>=0.4",
   "pysam>=0.22",
   "rich>=13.0.0",
   "rich-click>=1.8.3",
-  "scipy>=1.14",
-  "xopen>=1.9.0",
 ]
 
 [project.optional-dependencies]
 # Heavy visualization stack (matplotlib) - optional, keep the base install light
 plot = [
   "matplotlib>=3.8,<4",
+]
+# Multiple sequence alignment (pyfamsa) - only needed for `coralsnake group`
+group = [
+  "pyfamsa>=0.4",
 ]
 
 [project.urls]

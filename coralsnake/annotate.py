@@ -379,7 +379,7 @@ def run_annotate(
         yielding gene/transcript/transcript_pos (the legacy `annot` behaviour);
         region-dependent columns are left empty.
     """
-    from xopen import xopen
+    from .utils import open_text as xopen
 
     col_sep = "\t"
     columns_index = [int(x) - 1 for x in str(columns).split(",")]
@@ -498,7 +498,7 @@ def _run_annotate_table(input_file, output_file, annot_file, columns, skip_heade
 
     tree, info = parse_annot_file(annot_file, cache=True)
     cols = [int(i) - 1 for i in str(columns).split(",")]
-    from xopen import xopen
+    from .utils import open_text as xopen
 
     with xopen(input_file, "rt") as fi, xopen(output_file, "wt") as fo:
         lines, chroms, positions, strands = _read_sites(fi, cols, skip_header)

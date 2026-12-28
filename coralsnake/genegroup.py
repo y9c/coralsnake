@@ -12,10 +12,7 @@ from collections import defaultdict
 
 import numpy as np
 import rich.progress
-from pyfamsa import Aligner, Sequence
 from pysam import FastaFile
-from scipy.cluster.hierarchy import fcluster, linkage
-from scipy.spatial.distance import pdist
 
 from .gtf2tx import read_gtf, top_transcript
 from .utils import get_logger
@@ -24,10 +21,15 @@ LOGGER = get_logger(__name__)
 
 
 def run_msa(names, seqs, threads=8):
+    try:
+        from pyfamsa import Aligner, Sequence
+    except ImportError as e:  # pragma: no cover
+        raise ImportError(
+            "`coralsnake group` requires the optional 'group' extra: "
+            'pip install "coralsnake[group]"'
+        ) from e
     aligner = Aligner(guide_tree="upgma", threads=threads)
     seqs = [Sequence(n.encode(), s.encode()) for n, s in zip(names, seqs)]
-    # tree = aligner.build_tree(seqs)
-    # print(tree.dumps())
     msa = aligner.align(seqs)
     return msa
 
@@ -37,32 +39,82 @@ def msa_to_array(msa, mask_ratio=0.5):
     return arr
 
 
+def _pairwise_hamming_matrix(alignment_array: np.ndarray) -> np.ndarray:
+    """Vectorized pairwise Hamming distance ignoring shared gap ('-' == 45) columns."""
+    n = alignment_array.shape[0]
+    dist = np.zeros((n, n), dtype=np.float64)
+    if n <= 1:
+        return dist
+    is_gap = alignment_array == 45
+    for i in range(n - 1):
+        row = alignment_array[i]
+        row_gap = is_gap[i]
+        other = alignment_array[i + 1 :]
+        valid = ~(row_gap & is_gap[i + 1 :])
+        denom = valid.sum(axis=1)
+        mismatch = ((other != row) & valid).sum(axis=1)
+        d = np.divide(
+            mismatch,
+            denom,
+            out=np.zeros(n - i - 1, dtype=np.float64),
+            where=denom > 0,
+        )
+        dist[i, i + 1 :] = d
+        dist[i + 1 :, i] = d
+    return dist
+
+
+def _upgma_fcluster(dist: np.ndarray, threshold: float) -> np.ndarray:
+    """Self-contained exact UPGMA (average-linkage) clustering matching scipy fcluster."""
+    n = dist.shape[0]
+    if n == 0:
+        return np.zeros(0, dtype=int)
+    if n == 1:
+        return np.ones(1, dtype=int)
+
+    # Maintain active clusters as {cid: [member_indices]} and pairwise average distances.
+    clusters: dict[int, list[int]] = {i: [i] for i in range(n)}
+    dmat = dist.copy()
+    np.fill_diagonal(dmat, np.inf)
+    active = list(range(n))
+
+    while len(active) > 1:
+        # Find minimum pairwise average distance among active clusters
+        sub = dmat[np.ix_(active, active)]
+        flat_idx = int(np.argmin(sub))
+        k = len(active)
+        ai, aj = divmod(flat_idx, k)
+        min_d = float(sub[ai, aj])
+        if min_d > threshold:
+            break
+        ci, cj = active[ai], active[aj]
+        if ci > cj:
+            ci, cj = cj, ci
+        ni, nj = len(clusters[ci]), len(clusters[cj])
+        # Update UPGMA weighted average distances to all other active clusters
+        for ck in active:
+            if ck == ci or ck == cj:
+                continue
+            new_d = (ni * dmat[ci, ck] + nj * dmat[cj, ck]) / (ni + nj)
+            dmat[ci, ck] = new_d
+            dmat[ck, ci] = new_d
+        clusters[ci].extend(clusters.pop(cj))
+        active.remove(cj)
+
+    raw_clusters = np.empty(n, dtype=int)
+    for cid, members in enumerate(clusters.values(), start=1):
+        for m in members:
+            raw_clusters[m] = cid
+    return raw_clusters
+
+
 def cluster_sequences(alignment_array, threshold):
-    # Calculate pairwise Hamming distances using scipy's pdist function
-    def hamming(u, v, **kwargs):
-        # return np.sum(u != v) / len(u)
-        # but do not calculate the distance of positions where both sequence is a gap
-        # note that if one sequence is a gap and the other is not, the distance is 1
-        mask = (u == 45) & (v == 45)
-        u1 = u[~mask]
-        v1 = v[~mask]
-        # Two rows that are all-gap at every compared column are identical:
-        # distance 0, and avoid a divide-by-zero that would inject NaN into
-        # the pdist / linkage machinery.
-        if len(u1) == 0:
-            return 0.0
-        return np.sum(u1 != v1) / len(u1)
+    n = alignment_array.shape[0]
+    if n <= 1:
+        return np.zeros(n, dtype=int)
 
-    distance_matrix = pdist(alignment_array, metric=hamming)
-
-    if len(distance_matrix) == 0:
-        return np.zeros(alignment_array.shape[0], dtype=int)
-
-    # Perform hierarchical clustering using the 'average' method
-    Z = linkage(distance_matrix, method="average")
-
-    # Form clusters with a maximum distance threshold
-    raw_clusters = fcluster(Z, t=threshold, criterion="distance")
+    dist = _pairwise_hamming_matrix(alignment_array)
+    raw_clusters = _upgma_fcluster(dist, threshold)
 
     # Use NumPy to count and sort clusters by size
     unique, counts = np.unique(raw_clusters, return_counts=True)
@@ -70,20 +122,20 @@ def cluster_sequences(alignment_array, threshold):
 
     # Map original cluster IDs to new ordered IDs
     cluster_map = {cluster_id: i + 1 for i, cluster_id in enumerate(sorted_clusters)}
-    ordered_clusters = np.vectorize(cluster_map.get)(raw_clusters)
+    ordered_clusters = np.array([cluster_map[c] for c in raw_clusters], dtype=int)
 
     return ordered_clusters
 
 
 def consensus_sequence(arr):
-    # find the most common character in each column, and join to get the consensus sequence
-    consensus = ""
-    for i in range(arr.shape[1]):
-        col = arr[:, i]
-        unique, counts = np.unique(col, return_counts=True)
-        max_count_index = np.argmax(counts)
-        consensus += chr(unique[max_count_index])
-    return consensus
+    # Vectorized most-common byte per column
+    if arr.size == 0:
+        return ""
+    chars = []
+    for col in arr.T:
+        uniq, counts = np.unique(col, return_counts=True)
+        chars.append(chr(int(uniq[int(np.argmax(counts))])))
+    return "".join(chars)
 
 
 def get_position_mapping_from_aligned_array(aligned_array):

@@ -12,7 +12,7 @@ import pickle
 
 import numpy as np
 from ruranges.numpy import overlaps
-from xopen import xopen
+from .utils import open_text as xopen
 
 
 # Function to parse exon data into a structured dictionary

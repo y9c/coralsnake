@@ -169,9 +169,9 @@ def run_liftover_table(
     separator="\t",
 ):
     """Read a table (with header), convert positions, write back."""
-    import xopen
+    from .utils import open_text
 
-    with xopen.xopen(input_table, "r") as f:
+    with open_text(input_table, "r") as f:
         header_line = f.readline()
         if not header_line:
             raise ValueError("input table is empty")

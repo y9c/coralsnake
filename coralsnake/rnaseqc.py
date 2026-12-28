@@ -1018,18 +1018,18 @@ def _fmt_metric(v):
 
 
 def _write_metrics(path, metrics: dict):
-    from xopen import xopen
+    from .utils import open_text
 
-    with xopen(str(path), "wt") as fh:
+    with open_text(str(path), "wt") as fh:
         for k, v in metrics.items():
             fh.write(f"{k}\t{_fmt_metric(v)}\n")
 
 
 def _write_fragments(outdir, sample, sizes):
     """Write a fragment-size histogram: size\tcount."""
-    from xopen import xopen
+    from .utils import open_text
 
-    with xopen(str(outdir / f"{sample}.fragmentSizes.txt"), "wt") as fh:
+    with open_text(str(outdir / f"{sample}.fragmentSizes.txt"), "wt") as fh:
         fh.write("Fragment Size\tCount\n")
         for size, count in sorted(_counts(sizes).items()):
             fh.write(f"{size}\t{count}\n")
@@ -1043,9 +1043,9 @@ def _counts(values):
 
 
 def _write_counts(outdir, sample, gene_count, unique_gene_count, exon_count, gene_info):
-    from xopen import xopen
+    from .utils import open_text
 
-    with xopen(str(outdir / f"{sample}.gene_reads.tsv"), "wt") as fh:
+    with open_text(str(outdir / f"{sample}.gene_reads.tsv"), "wt") as fh:
         fh.write("Name\tDescription\tCounts\n")
         for g in sorted(gene_count):
             name = gene_info.get(g, (g,))[0]
@@ -1057,13 +1057,13 @@ def _write_counts(outdir, sample, gene_count, unique_gene_count, exon_count, gen
         length = gene_info.get(g, (0, 1))[1] or 1
         tpms[g] = 1000.0 * cnt / max(1, length)
     total = sum(tpms.values()) / 1e6
-    with xopen(str(outdir / f"{sample}.gene_tpm.tsv"), "wt") as fh:
+    with open_text(str(outdir / f"{sample}.gene_tpm.tsv"), "wt") as fh:
         fh.write("Name\tDescription\tTPM\n")
         for g in sorted(tpms):
             name = gene_info.get(g, (g,))[0]
             fh.write(f"{g}\t{name}\t{tpms[g] / total if total else 0:.6g}\n")
 
-    with xopen(str(outdir / f"{sample}.exon_reads.tsv"), "wt") as fh:
+    with open_text(str(outdir / f"{sample}.exon_reads.tsv"), "wt") as fh:
         fh.write("Name\tDescription\tCounts\n")
         for e in sorted(exon_count):
             fh.write(f"{e}\t\t{exon_count[e]:.6g}\n")

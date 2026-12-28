@@ -602,7 +602,7 @@ def run_effect(
     columns,
 ):
     """Annotate every input variant with its predicted effect."""
-    from xopen import xopen
+    from .utils import open_text as xopen
 
     col_sep = "\t"
     columns_index = [int(x) - 1 for x in str(columns).split(",")]

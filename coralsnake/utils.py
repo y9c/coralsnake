@@ -545,3 +545,30 @@ def format_file_size(size_bytes: int) -> str:
             return f"{size:.1f} {unit}"
         size /= 1024.0
     return f"{size:.1f} PB"
+
+
+def open_text(path: str | Path, mode: str = "rt"):
+    """Self-contained text file opener supporting '-', .gz, .bz2, and .xz.
+
+    Uses Python's standard library (zero external xopen dependency). When
+    ``path == "-"`` returns a non-closing context wrapper around stdin/stdout.
+    """
+    from contextlib import nullcontext
+    import bz2
+    import gzip
+    import lzma
+    import sys
+
+    s = str(path)
+    is_read = "r" in mode and "w" not in mode and "a" not in mode
+    text_mode = mode if ("t" in mode or "b" in mode) else mode + "t"
+    if s == "-":
+        return nullcontext(sys.stdin if is_read else sys.stdout)
+    lower = s.lower()
+    if lower.endswith(".gz"):
+        return gzip.open(s, text_mode)
+    if lower.endswith(".bz2"):
+        return bz2.open(s, text_mode)
+    if lower.endswith((".xz", ".lzma")):
+        return lzma.open(s, text_mode)
+    return open(s, text_mode)

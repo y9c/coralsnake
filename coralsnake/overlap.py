@@ -205,7 +205,7 @@ def annotate_with_features(
     else:
         # Calculate ratios from overlapping transcripts
         matching_features = df_feature.filter(
-            pl.col("Transcript").is_in(df["Transcript"].unique())
+            pl.col("Transcript").is_in(df["Transcript"].unique().implode())
         )
 
         s = (
@@ -269,8 +269,14 @@ def annotate_with_features(
             )
         )
 
-    # Concatenate horizontally (column-wise)
-    df_score = pl.concat(df_list, how="horizontal")
+    # Concatenate horizontally (all parts have identical bin_number height)
+    df_score = (
+        df_list[0]
+        if len(df_list) == 1
+        else pl.DataFrame(
+            {col: s for part in df_list for col, s in part.to_dict(as_series=True).items()}
+        )
+    )
 
     # Select output columns
     if not keep_all:
