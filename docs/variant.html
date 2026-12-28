@@ -6,7 +6,7 @@
 <title>Annotate & Motif &mdash; Coralsnake</title>
 <meta name="description" content="RNA hierarchy annotation, motif extraction, and 2-bit sequence logos.">
 <script>try{var t=localStorage.getItem('cs-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
-<link rel="stylesheet" href="assets/css/site.css?v=5">
+<link rel="stylesheet" href="assets/css/site.css?v=6">
 <link rel="icon" href="favicon.ico">
 </head>
 <body>
@@ -105,6 +105,30 @@
         </div>
       </div>
 
+      <!-- Live Interactive Codon & Region Effect Playground -->
+      <div id="cs-codon-pg" class="playground reveal">
+        <div class="playground-header">
+          <span class="playground-title">
+            <span class="live-dot"></span> Interactive Variant Effect Explorer
+          </span>
+          <div class="playground-presets">
+            <button type="button" class="preset-chip is-active" data-cd-preset="mis">Missense</button>
+            <button type="button" class="preset-chip" data-cd-preset="syn">Synonymous</button>
+            <button type="button" class="preset-chip" data-cd-preset="non">Nonsense</button>
+            <button type="button" class="preset-chip" data-cd-preset="utr5">5&prime;UTR</button>
+            <button type="button" class="preset-chip" data-cd-preset="utr3">3&prime;UTR</button>
+          </div>
+        </div>
+        <div class="playground-body">
+          <div class="coral-pg-row">
+            <div class="coral-kv"><small>RNA Region</small><code data-cd="region"></code></div>
+            <div class="coral-kv"><small>Codon Change</small><code data-cd="codon"></code></div>
+            <div class="coral-kv"><small>Amino Acid</small><code data-cd="aa"></code></div>
+            <div class="coral-kv"><small>Predicted Effect</small><code data-cd="effect"></code></div>
+          </div>
+        </div>
+      </div>
+
 <pre><code>coralsnake annotate -i sites.tsv -o annotated.tsv --reference-gtf annotation.gtf -c 1,2,3 -H
 coralsnake annotate -i variants.tsv -o effects.tsv --reference-gtf annotation.gtf --reference-transcript genome.fa -s -a</code></pre>
 
@@ -143,14 +167,11 @@ coralsnake annotate -i variants.tsv -o effects.tsv --reference-gtf annotation.gt
             <rect x="544" y="26" width="260" height="122" rx="11" fill="var(--cs-bg-soft)" stroke="#059669" stroke-width="1.4"/>
             <text x="674" y="48" text-anchor="middle" font-size="11" font-weight="800" fill="#059669">3. Score Matrix / SVG Logo</text>
             <line x1="568" y1="130" x2="780" y2="130" stroke="var(--cs-border-strong)" stroke-width="1.4"/>
-            <text x="592" y="128" text-anchor="middle" font-size="34" font-weight="900" fill="#ea580c">G</text>
-            <text x="592" y="99"  text-anchor="middle" font-size="14" font-weight="800" fill="#dc2626">A</text>
-            <text x="633" y="128" text-anchor="middle" font-size="42" font-weight="900" fill="#ea580c">G</text>
-            <text x="633" y="91"  text-anchor="middle" font-size="16" font-weight="800" fill="#dc2626">A</text>
-            <text x="674" y="128" text-anchor="middle" font-size="56" font-weight="900" fill="#dc2626">A</text>
-            <text x="715" y="128" text-anchor="middle" font-size="50" font-weight="900" fill="#2563eb">C</text>
-            <text x="756" y="128" text-anchor="middle" font-size="32" font-weight="900" fill="#15803d">U</text>
-            <text x="756" y="101" text-anchor="middle" font-size="14" font-weight="800" fill="#dc2626">A</text>
+            <g class="anim-logo-col"><text x="592" y="128" text-anchor="middle" font-size="34" font-weight="900" fill="#ea580c">G</text><text x="592" y="99" text-anchor="middle" font-size="14" font-weight="800" fill="#dc2626">A</text></g>
+            <g class="anim-logo-col" style="animation-delay:0.2s;"><text x="633" y="128" text-anchor="middle" font-size="42" font-weight="900" fill="#ea580c">G</text><text x="633" y="91" text-anchor="middle" font-size="16" font-weight="800" fill="#dc2626">A</text></g>
+            <g class="anim-logo-col" style="animation-delay:0.4s;"><text x="674" y="128" text-anchor="middle" font-size="56" font-weight="900" fill="#dc2626">A</text></g>
+            <g class="anim-logo-col" style="animation-delay:0.6s;"><text x="715" y="128" text-anchor="middle" font-size="50" font-weight="900" fill="#2563eb">C</text></g>
+            <g class="anim-logo-col" style="animation-delay:0.8s;"><text x="756" y="128" text-anchor="middle" font-size="32" font-weight="900" fill="#15803d">U</text><text x="756" y="101" text-anchor="middle" font-size="14" font-weight="800" fill="#dc2626">A</text></g>
           </svg>
         </div>
       </div>
@@ -165,6 +186,6 @@ coralsnake logo -i motifs.tsv --matrix logo_scores.tsv -o logo.svg</code></pre>
     </footer>
   </div>
 </div>
-<script src="assets/js/site.js?v=5" defer></script>
+<script src="assets/js/site.js?v=6" defer></script>
 </body>
 </html>

@@ -6,7 +6,7 @@
 <title>Metagene & QC &mdash; Coralsnake</title>
 <meta name="description" content="Exon-aware metagene profiling and streaming RNA-seq QC.">
 <script>try{var t=localStorage.getItem('cs-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
-<link rel="stylesheet" href="assets/css/site.css?v=5">
+<link rel="stylesheet" href="assets/css/site.css?v=6">
 <link rel="icon" href="favicon.ico">
 </head>
 <body>
@@ -79,7 +79,7 @@
             <text x="377" y="61" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--cs-muted)">3&prime;UTR</text>
             <!-- Density curve + peak pulse -->
             <path d="M 34 146 C 72 140, 102 128, 122 118 C 168 98, 248 80, 296 72 C 314 69, 322 76, 338 108 C 358 138, 396 144, 436 147 L 436 150 L 34 150 Z" fill="#059669" opacity="0.22"/>
-            <path d="M 34 146 C 72 140, 102 128, 122 118 C 168 98, 248 80, 296 72 C 314 69, 322 76, 338 108 C 358 138, 396 144, 436 147" fill="none" stroke="#059669" stroke-width="2.4"/>
+            <path class="anim-curve" d="M 34 146 C 72 140, 102 128, 122 118 C 168 98, 248 80, 296 72 C 314 69, 322 76, 338 108 C 358 138, 396 144, 436 147" fill="none" stroke="#059669" stroke-width="2.5"/>
             <circle cx="308" cy="71" r="5" fill="#e11d48" class="anim-pulse"/>
             <text x="292" y="65" text-anchor="end" font-size="9" font-weight="700" fill="#e11d48">stop-codon peak</text>
             <!-- Gene model track -->
@@ -129,6 +129,13 @@ coralsnake metagene-point -i sites.tsv.gz -r GRCh38 -H -m 1,2,3 --reference-poin
             <text x="86" y="117" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="800" fill="var(--cs-heading)">GTF exons</text>
             <text x="86" y="133" text-anchor="middle" font-size="9.5" fill="var(--cs-muted)">gene/exon fast filter</text>
 
+            <!-- Animated streaming batch packets sliding into ruranges -->
+            <g class="anim-batch">
+              <rect x="164" y="42" width="22" height="12" rx="3" fill="#14b8a6"/>
+            </g>
+            <g class="anim-batch" style="animation-delay:1.8s;">
+              <rect x="164" y="42" width="22" height="12" rx="3" fill="#38bdf8"/>
+            </g>
             <path d="M158 49 C198 49, 206 76, 240 76" fill="none" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#q-arr)"/>
             <path d="M158 121 C198 121, 206 94, 240 94" fill="none" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#q-arr)"/>
 
@@ -184,6 +191,6 @@ coralsnake qc -i se.bam -g GRCh38 -o qc/ -u --stranded RF</code></pre>
     </footer>
   </div>
 </div>
-<script src="assets/js/site.js?v=5" defer></script>
+<script src="assets/js/site.js?v=6" defer></script>
 </body>
 </html>

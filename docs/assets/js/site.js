@@ -314,3 +314,98 @@
     });
   }
 })();
+
+/* ============================================================================
+   Coralsnake Interactive Playgrounds (Live Liftover & Codon/Logo Explorer)
+   ============================================================================ */
+(function () {
+  function initLiftoverPlayground() {
+    var box = document.getElementById("cs-liftover-pg");
+    if (!box) return;
+    var presets = {
+      plus2: {
+        dir: "t2g (+ strand, 2 exons)",
+        tx: "ENST00000380152 (+, exons: 1001-1100, 2501-2700)",
+        inCigar: "100M (tx pos 52..152)",
+        outCigar: "48M1400N52M (chr22:1053..2552)",
+        tags: "TX:Z:ENST00000380152,+52,100M  GX:Z:ENSG00000139618  GN:Z:BRCA2"
+      },
+      minus3: {
+        dir: "t2g (- strand, RC + MD flip)",
+        tx: "ENST00000269305 (-, exons: 7676521-7676622, 7675053-7675236)",
+        inCigar: "2S78M (tx pos 20..98, MD:Z:40A37)",
+        outCigar: "18M1284N60M2S (flag^0x10, MD:Z:37T40)",
+        tags: "TX:Z:ENST00000269305,-20,2S78M  GX:Z:ENSG00000141510  GN:Z:TP53"
+      },
+      g2t: {
+        dir: "g2t (genome -> transcript)",
+        tx: "chr22:1053 (48M1400N52M) -> O(log T) chrom index",
+        inCigar: "48M1400N52M (genome BAM)",
+        outCigar: "100M (tx pos 52..152, introns collapsed)",
+        tags: "Reference: ENST00000380152  LN:300"
+      },
+      table: {
+        dir: "g2t --table (strand-aware sites)",
+        tx: "chr22  2510  +  (1-based genomic site)",
+        inCigar: "Chrom=chr22, Pos=2510, Strand=+",
+        outCigar: "Gene=ENSG00000139618, GenePos=110",
+        tags: "Vectorized ruranges overlap on (chrom, strand)"
+      }
+    };
+    var btns = box.querySelectorAll("[data-lo-preset]");
+    function render(key) {
+      var d = presets[key] || presets.plus2;
+      box.querySelector("[data-lo='dir']").textContent = d.dir;
+      box.querySelector("[data-lo='tx']").textContent = d.tx;
+      box.querySelector("[data-lo='in']").textContent = d.inCigar;
+      box.querySelector("[data-lo='out']").textContent = d.outCigar;
+      box.querySelector("[data-lo='tags']").textContent = d.tags;
+      btns.forEach(function (b) {
+        b.classList.toggle("is-active", b.getAttribute("data-lo-preset") === key);
+      });
+    }
+    btns.forEach(function (b) {
+      b.addEventListener("click", function () { render(b.getAttribute("data-lo-preset")); });
+    });
+    render("plus2");
+  }
+
+  function initCodonPlayground() {
+    var box = document.getElementById("cs-codon-pg");
+    if (!box) return;
+    var cases = {
+      syn: { region: "CDS (exon 2)", codon: "GAC -> GAU", aa: "Asp -> Asp", effect: "Synonymous", color: "#059669" },
+      mis: { region: "CDS (exon 2)", codon: "GAC -> AAC", aa: "Asp -> Asn", effect: "Missense (Substitution)", color: "#d97706" },
+      non: { region: "CDS (exon 2)", codon: "UAC -> UAA", aa: "Tyr -> STOP", effect: "Nonsense (PrematureStop)", color: "#e11d48" },
+      utr5: { region: "5'UTR (exon 1)", codon: "upstream of AUG", aa: "—", effect: "FivePrimeUTR", color: "#0284c7" },
+      utr3: { region: "3'UTR (exon 3)", codon: "downstream of STOP", aa: "—", effect: "ThreePrimeUTR", color: "#7c3aed" }
+    };
+    var btns = box.querySelectorAll("[data-cd-preset]");
+    function render(key) {
+      var d = cases[key] || cases.syn;
+      box.querySelector("[data-cd='region']").textContent = d.region;
+      box.querySelector("[data-cd='codon']").textContent = d.codon;
+      box.querySelector("[data-cd='aa']").textContent = d.aa;
+      var ef = box.querySelector("[data-cd='effect']");
+      ef.textContent = d.effect;
+      ef.style.color = d.color;
+      btns.forEach(function (b) {
+        b.classList.toggle("is-active", b.getAttribute("data-cd-preset") === key);
+      });
+    }
+    btns.forEach(function (b) {
+      b.addEventListener("click", function () { render(b.getAttribute("data-cd-preset")); });
+    });
+    render("mis");
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () {
+      initLiftoverPlayground();
+      initCodonPlayground();
+    });
+  } else {
+    initLiftoverPlayground();
+    initCodonPlayground();
+  }
+})();

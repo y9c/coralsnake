@@ -1410,3 +1410,82 @@ svg { display: block; }
   }
   .reveal { opacity: 1 !important; transform: none !important; }
 }
+
+/* ============================================================================
+   Coralsnake biological motion animations (splice split, batch stream, curve draw)
+   ============================================================================ */
+@keyframes cs-splice-left {
+  0%, 18% { transform: translate(0, 0); opacity: 0.95; }
+  45%, 78% { transform: translate(-8px, 6px); opacity: 1; }
+  100% { transform: translate(0, 0); opacity: 0.95; }
+}
+@keyframes cs-splice-right {
+  0%, 18% { transform: translate(0, 0); opacity: 0.95; }
+  45%, 78% { transform: translate(12px, 6px); opacity: 1; }
+  100% { transform: translate(0, 0); opacity: 0.95; }
+}
+@keyframes cs-intron-reveal {
+  0%, 22% { opacity: 0.25; stroke-dashoffset: 36; }
+  50%, 80% { opacity: 1; stroke-dashoffset: 0; }
+  100% { opacity: 0.25; stroke-dashoffset: -36; }
+}
+@keyframes cs-batch-slide {
+  0% { transform: translateX(-18px); opacity: 0; }
+  18% { transform: translateX(0); opacity: 1; }
+  78% { transform: translateX(62px); opacity: 1; }
+  95%, 100% { transform: translateX(78px); opacity: 0; }
+}
+@keyframes cs-curve-breathe {
+  0%, 100% { filter: drop-shadow(0 0 0 rgba(5, 150, 105, 0)); }
+  50% { filter: drop-shadow(0 0 8px rgba(5, 150, 105, 0.35)); }
+}
+@keyframes cs-logo-bounce {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(1.06); }
+}
+
+.anim-splice-l { animation: cs-splice-left 5.4s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.anim-splice-r { animation: cs-splice-right 5.4s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.anim-intron { stroke-dasharray: 6 4; animation: cs-intron-reveal 5.4s ease-in-out infinite; }
+.anim-batch { animation: cs-batch-slide 3.6s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.anim-curve { animation: cs-curve-breathe 3.8s ease-in-out infinite; }
+.anim-logo-col { transform-box: fill-box; transform-origin: bottom center; animation: cs-logo-bounce 3.6s ease-in-out infinite; }
+
+.is-paused .anim-splice-l,
+.is-paused .anim-splice-r,
+.is-paused .anim-intron,
+.is-paused .anim-batch,
+.is-paused .anim-curve,
+.is-paused .anim-logo-col {
+  animation-play-state: paused !important;
+}
+
+.coral-pg-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.65rem;
+  margin-top: 0.6rem;
+}
+.coral-kv {
+  background: var(--cs-bg-soft);
+  border: 1px solid var(--cs-border);
+  border-radius: 8px;
+  padding: 0.55rem 0.75rem;
+}
+.coral-kv small {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--cs-muted);
+}
+.coral-kv code {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--cs-heading);
+  background: transparent;
+  padding: 0;
+}

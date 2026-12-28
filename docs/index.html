@@ -6,7 +6,7 @@
 <title>Home &mdash; Coralsnake</title>
 <meta name="description" content="Coralsnake: exon-aware RNA analysis pipeline.">
 <script>try{var t=localStorage.getItem('cs-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
-<link rel="stylesheet" href="assets/css/site.css?v=5">
+<link rel="stylesheet" href="assets/css/site.css?v=6">
 <link rel="icon" href="favicon.ico">
 </head>
 <body>
@@ -117,14 +117,20 @@
               <path d="M 284 79 L 284 128" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#h-arr)"/>
               <path d="M 362 79 C 362 106, 488 102, 488 128" fill="none" stroke="#0d9488" stroke-width="2" class="anim-flow" marker-end="url(#h-arr)"/>
 
-              <!-- Bottom Track: Genomic Split Read -->
+              <!-- Bottom Track: Genomic Split Read (physically splits across intron!) -->
               <text x="24" y="148" font-size="11.5" font-weight="700" fill="var(--cs-muted)">Genome (chr22)</text>
               <line x1="160" y1="144" x2="778" y2="144" stroke="var(--cs-border-strong)" stroke-width="3"/>
-              <rect x="248" y="134" width="72" height="19" rx="4" fill="#0f766e"/>
-              <path d="M 320 143 Q 386 112 452 143" fill="none" stroke="#e11d48" stroke-width="1.9" class="anim-flow"/>
-              <text x="386" y="122" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="700" fill="#e11d48">1420N (intron)</text>
-              <rect x="452" y="134" width="84" height="19" rx="4" fill="#0f766e"/>
-              <text x="548" y="147" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="var(--cs-heading)">48M1420N52M &middot; GX/GN</text>
+              <g class="anim-splice-l">
+                <rect x="248" y="134" width="72" height="19" rx="4" fill="#0f766e"/>
+                <text x="284" y="147" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#ccfbf1">48M</text>
+              </g>
+              <path d="M 320 143 Q 386 108 452 143" fill="none" stroke="#e11d48" stroke-width="2" class="anim-intron"/>
+              <text x="386" y="119" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="700" fill="#e11d48">1420N (intron)</text>
+              <g class="anim-splice-r">
+                <rect x="452" y="134" width="84" height="19" rx="4" fill="#0f766e"/>
+                <text x="494" y="147" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#ccfbf1">52M</text>
+              </g>
+              <text x="554" y="147" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="var(--cs-heading)">48M1420N52M &middot; GX/GN</text>
 
               <!-- Summary ribbon -->
               <g transform="translate(0, 174)">
@@ -197,6 +203,32 @@
         </div>
       </div>
 
+      <!-- Live Interactive Liftover Explorer -->
+      <div id="cs-liftover-pg" class="playground reveal">
+        <div class="playground-header">
+          <span class="playground-title">
+            <span class="live-dot"></span> Interactive Liftover Explorer
+          </span>
+          <div class="playground-presets">
+            <button type="button" class="preset-chip is-active" data-lo-preset="plus2">t2g (+ strand)</button>
+            <button type="button" class="preset-chip" data-lo-preset="minus3">t2g (- strand RC)</button>
+            <button type="button" class="preset-chip" data-lo-preset="g2t">g2t (BAM)</button>
+            <button type="button" class="preset-chip" data-lo-preset="table">g2t (--table)</button>
+          </div>
+        </div>
+        <div class="playground-body">
+          <div class="coral-pg-row">
+            <div class="coral-kv"><small>Mode</small><code data-lo="dir"></code></div>
+            <div class="coral-kv"><small>Input</small><code data-lo="in"></code></div>
+            <div class="coral-kv"><small>Projected Output</small><code data-lo="out"></code></div>
+          </div>
+          <div class="coral-pg-row">
+            <div class="coral-kv"><small>Transcript Model</small><code data-lo="tx"></code></div>
+            <div class="coral-kv"><small>Provenance Tags</small><code data-lo="tags"></code></div>
+          </div>
+        </div>
+      </div>
+
       <!-- Full Pipeline Overview Figure -->
       <figure class="figure-frame reveal">
         <img src="coralsnake_overview.svg?v=3" alt="Coralsnake pipeline overview diagram">
@@ -248,6 +280,6 @@ coralsnake logo -i motifs.tsv --matrix logo_scores.tsv -o logo.svg</code></pre>
     </footer>
   </div>
 </div>
-<script src="assets/js/site.js?v=5" defer></script>
+<script src="assets/js/site.js?v=6" defer></script>
 </body>
 </html>
