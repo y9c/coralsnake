@@ -1070,8 +1070,10 @@ def metagene(
             )
     weight_col_index = [col - 1 for col in weight_columns]
 
+    profile_only = not output_file and not weight_col_index
     input_df = load_sites(
         input_file,
+        coordinates_only=profile_only,
         with_header=with_header,
         meta_col_index=meta_col_index,
         separator=separator,
@@ -1086,10 +1088,32 @@ def metagene(
             f"input has only {len(input_df.columns)} column(s)"
         )
 
-    annotated_df = map_to_transcripts(input_df, exon_ref)
-    click.echo("✓ Annotated transcripts")
-
     import polars as pl
+
+    if profile_only:
+        # Only the transcript coordinates enter unweighted profiles. Bound
+        # transient joins and calculate region splits globally after concatenation.
+        columns = [
+            "transcript_id",
+            "transcript_length",
+            "transcript_start",
+            "transcript_end",
+            "start_codon_pos",
+            "stop_codon_pos",
+        ]
+        annotated_df = (
+            pl.concat(
+                [
+                    map_to_transcripts(chunk, exon_ref).select(columns)
+                    for chunk in input_df.iter_slices(65536)
+                ]
+            )
+            if input_df.height
+            else map_to_transcripts(input_df, exon_ref).select(columns)
+        )
+    else:
+        annotated_df = map_to_transcripts(input_df, exon_ref)
+    click.echo("✓ Annotated transcripts")
 
     # --- apply previously-ignored options: --normalize / --score-transform /
     #     --weight-names / --region ------------------------------------------

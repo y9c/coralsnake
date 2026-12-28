@@ -214,18 +214,18 @@ class Mlogo:
         if motif_len == 0 or motif_num == 0:
             return []
 
-        if t2u:
-            motifs_list = [m.replace("T", "U") for m in motifs_list]
-
-        symbols, codes, weights_arr, first_index = self._encode(motifs_list, weights)
+        symbols, codes, weights_arr, first_index = self._encode(
+            motifs_list, weights, t2u
+        )
         nsym = len(symbols)
 
-        # Vectorized per-column weighted counts via a single np.bincount
-        # (far faster than np.add.at for large N). key = position*nsym + symbol.
-        key = (codes + np.arange(motif_len)[None, :] * nsym).ravel()
-        flat_w = np.broadcast_to(weights_arr[:, None], (motif_num, motif_len)).ravel()
-        counts = np.bincount(key, weights=flat_w, minlength=motif_len * nsym).reshape(
-            motif_len, nsym
+        # Keep a single column of integer keys live. The weights are shared
+        # across positions, and each column retains input summation order.
+        counts = np.stack(
+            [
+                np.bincount(column, weights=weights_arr, minlength=nsym)
+                for column in codes.T
+            ]
         )
 
         # Per-column present symbols = those appearing in >=1 motif (weight may be 0).
@@ -258,14 +258,14 @@ class Mlogo:
         return mm
 
     @staticmethod
-    def _encode(motifs: list[str], weights: list[float]):
+    def _encode(motifs: list[str], weights: list[float], t2u=False):
         """Vectorize a list of motifs into (symbols, codes, weights, first_index).
 
         Returns
         -------
         symbols : list[str]
             Distinct bases, in sorted order (reproducible).
-        codes : np.ndarray[int64], shape (N, L)
+        codes : np.ndarray[uint8], shape (N, L)
             Symbol code per motif/position (0..len(symbols)-1).
         weights : np.ndarray[float64], shape (N,)
             Per-motif weights.
@@ -287,10 +287,15 @@ class Mlogo:
                 "Motifs must be plain ASCII DNA/RNA letters (non-ASCII character "
                 f"in input: {joined[max(e.start - 10, 0) : e.end + 1]!r})"
             ) from e
+        del joined
+        if t2u:
+            buf = buf.replace(b"T", b"U")
         raw = np.frombuffer(buf, dtype=np.uint8)  # shape (n * L,)
-        uniq = np.unique(raw)
+        seen = np.zeros(256, dtype=bool)
+        seen[raw] = True
+        uniq = np.flatnonzero(seen)
         symbols = [chr(int(x)) for x in uniq]
-        table = np.zeros(256, dtype=np.int64)
+        table = np.zeros(256, dtype=np.uint8)
         table[uniq] = np.arange(len(uniq))
         codes = table[raw].reshape(n, motif_len)
 
@@ -300,10 +305,12 @@ class Mlogo:
 
         # First motif index that carries each symbol at each column.
         first_index = np.full((motif_len, len(symbols)), n, dtype=np.int64)
-        for c in range(len(symbols)):
-            rows, cols = np.nonzero(codes == c)
-            if rows.size:
-                np.minimum.at(first_index[:, c], cols, rows)
+        for i, column in enumerate(codes.T):
+            col = np.ascontiguousarray(column)
+            for value in range(len(symbols)):
+                first = (col == value).argmax()
+                if col[first] == value:
+                    first_index[i, value] = first
 
         return symbols, codes, weights_arr, first_index
 

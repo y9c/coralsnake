@@ -136,3 +136,21 @@ class TestMetageneExportProfile:
         )
         assert res.exit_code != 0
         assert "Output file is required" in res.output
+
+
+def test_unweighted_profile_matches_full_annotation_across_batches(tmp_path):
+    gtf = _write_gtf(tmp_path)
+    sites = tmp_path / "sites.tsv"
+    sites.write_text("1\t150\t+\tACGT\n" * 65536 + "1\t330\t+\tTGCA\n")
+    args = ["metagene", "-i", str(sites), "-g", str(gtf), "--meta-columns", "1,2,3"]
+    for mode, extra in (("compact", []), ("full", ["-o", str(tmp_path / "rows.tsv")])):
+        result = CliRunner().invoke(
+            cli, args + ["--export-profile", str(tmp_path / mode)] + extra
+        )
+        assert result.exit_code == 0, result.output
+    assert (tmp_path / "compact").read_bytes() == (tmp_path / "full").read_bytes()
+
+
+def test_logo_zero_weights_and_stable_ties():
+    logo = Mlogo(motifs=["TC", "AC", "GT"], weights=[2, 2, 1], to2bit=False)
+    assert logo.scores == [[("U", 1), ("A", 1), ("G", 0)], [("C", 2), ("U", 0)]]

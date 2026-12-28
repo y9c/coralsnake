@@ -18,6 +18,7 @@ def load_sites(
     with_header: bool = False,
     meta_col_index: list[int] | None = None,
     separator: str = "\t",
+    coordinates_only: bool = False,
 ) -> pl.DataFrame:
     """
     Load genomic sites from a file using Polars only.
@@ -88,6 +89,8 @@ def load_sites(
     else:
         raise ValueError("meta_col_index must specify either 3 or 4 column indices")
 
+    if coordinates_only:
+        df = df.select("Chromosome", "Start", "End", "Strand")
     return df.collect()
 
 
