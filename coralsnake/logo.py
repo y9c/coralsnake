@@ -176,15 +176,16 @@ class Mlogo:
 
         # weight for each motif, same length as motif_list
         if len(weights) == 0:
-            _weights = np.ones(len(motifs))
+            _weights = np.ones(len(motifs), dtype=np.float64)
         else:
-            _weights = np.nan_to_num(weights, nan=0)
+            _weights = np.nan_to_num(
+                np.asarray(weights, dtype=np.float64), nan=0.0
+            )
             # Min-shift from the CLEANED array, otherwise any NaN in the original
             # `weights` would propagate back in (NaN - min == NaN) and defeat
             # the nan_to_num above.
             _weights = _weights - np.min(_weights)
-        weights = list(_weights)
-        self.weights = weights
+        self.weights = _weights
 
         self.t2u = t2u
         self.to2bit = to2bit
@@ -288,15 +289,18 @@ class Mlogo:
                 f"in input: {joined[max(e.start - 10, 0) : e.end + 1]!r})"
             ) from e
         del joined
-        if t2u:
-            buf = buf.replace(b"T", b"U")
         raw = np.frombuffer(buf, dtype=np.uint8)  # shape (n * L,)
         seen = np.zeros(256, dtype=bool)
         seen[raw] = True
+        if t2u and seen[84]:  # ord('T') == 84 -> map to ord('U') == 85 without copying buf
+            seen[84] = False
+            seen[85] = True
         uniq = np.flatnonzero(seen)
         symbols = [chr(int(x)) for x in uniq]
         table = np.zeros(256, dtype=np.uint8)
-        table[uniq] = np.arange(len(uniq))
+        table[uniq] = np.arange(len(uniq), dtype=np.uint8)
+        if t2u and seen[85]:
+            table[84] = table[85]
         codes = table[raw].reshape(n, motif_len)
 
         weights_arr = np.asarray(weights, dtype=np.float64)
@@ -304,13 +308,27 @@ class Mlogo:
             weights_arr = np.full(n, float(weights_arr))
 
         # First motif index that carries each symbol at each column.
-        first_index = np.full((motif_len, len(symbols)), n, dtype=np.int64)
-        for i, column in enumerate(codes.T):
-            col = np.ascontiguousarray(column)
-            for value in range(len(symbols)):
-                first = (col == value).argmax()
-                if col[first] == value:
+        # Check a small prefix first (resolves 99.9% of DNA/RNA bases in microseconds
+        # without copying the full (N, L) array per column).
+        nsym = len(symbols)
+        first_index = np.full((motif_len, nsym), n, dtype=np.int64)
+        probe_n = min(n, 256)
+        probe = codes[:probe_n]
+        for i in range(motif_len):
+            pcol = probe[:, i]
+            missing = []
+            for value in range(nsym):
+                first = int((pcol == value).argmax())
+                if pcol[first] == value:
                     first_index[i, value] = first
+                elif probe_n < n:
+                    missing.append(value)
+            if missing:
+                col = np.ascontiguousarray(codes[probe_n:, i])
+                for value in missing:
+                    first = int((col == value).argmax())
+                    if col[first] == value:
+                        first_index[i, value] = probe_n + first
 
         return symbols, codes, weights_arr, first_index
 

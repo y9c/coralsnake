@@ -32,6 +32,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from contextlib import closing
 from itertools import islice
@@ -42,8 +43,12 @@ import numpy as np
 import pysam
 from ruranges.numpy import overlaps
 
-from .genemodel import GeneModel
-from .utils import get_logger
+from .genemodel import GeneModel, detect_gff
+from .utils import get_logger, open_text
+
+_GTF_ATTR_RE = re.compile(
+    r'\b(gene_id|gene_name|exon_id|transcript_type|gene_type|biotype)\s+"([^"]+)"'
+)
 
 LOGGER = get_logger(__name__)
 
@@ -137,38 +142,86 @@ def _build_features(gtf: str, stranded: bool):
     gene_strand: dict[str, str] = {}
     gene_seqname: dict[str, str] = {}
 
-    for row in GeneModel.stream_rows(gtf):
-        gid = row.attributes.get("gene_id")
-        if gid is None:
-            continue
-        r_name = row.attributes.get("gene_name", gid)
-        gene_name.setdefault(gid, r_name)
-        ribo = _is_ribosomal(
-            row.attributes.get("transcript_type"),
-            row.attributes.get("gene_type"),
-            row.attributes.get("biotype"),
-            row.attributes.get("gene_name"),
-        )
-        if ribo:
-            gene_ribo[gid] = True
-        gene_strand.setdefault(gid, row.strand)
-        gene_seqname.setdefault(gid, row.seqname)
+    if not detect_gff(gtf):
+        # Fast streaming GTF path: skip non-gene/exon rows before regex parsing.
+        find_attrs = _GTF_ATTR_RE.findall
+        with open_text(gtf, "rt") as fh:
+            for line in fh:
+                if not line or line[0] == "#":
+                    continue
+                parts = line.rstrip("\r\n").split("\t")
+                if len(parts) < 9:
+                    continue
+                feat = parts[2]
+                if feat != "exon" and feat != "gene":
+                    continue
+                attrs = dict(find_attrs(parts[8]))
+                gid = attrs.get("gene_id")
+                if gid is None:
+                    continue
+                r_name = attrs.get("gene_name", gid)
+                gene_name.setdefault(gid, r_name)
+                ribo = _is_ribosomal(
+                    attrs.get("transcript_type"),
+                    attrs.get("gene_type"),
+                    attrs.get("biotype"),
+                    attrs.get("gene_name"),
+                )
+                if ribo:
+                    gene_ribo[gid] = True
+                strand = parts[6]
+                seqname = parts[0]
+                gene_strand.setdefault(gid, strand)
+                gene_seqname.setdefault(gid, seqname)
+                s0 = int(parts[3]) - 1
+                e0 = int(parts[4])
+                if feat == "gene":
+                    gene_span[gid] = (s0, e0)
+                else:
+                    b = exon_bbox[gid]
+                    b[0] = s0 if b[0] is None else min(b[0], s0)
+                    b[1] = e0 if b[1] is None else max(b[1], e0)
+                    gene_len[gid] += e0 - s0
+                    e_start.append(s0)
+                    e_end.append(e0)
+                    e_strand.append(strand)
+                    e_label.append(_block_label(seqname, strand, stranded))
+                    e_gene.append(gid)
+                    e_xid.append(attrs.get("exon_id") or f"{gid}_{len(e_xid)}")
+                    e_ribo.append(ribo)
+    else:
+        for row in GeneModel.stream_rows(gtf):
+            gid = row.attributes.get("gene_id")
+            if gid is None:
+                continue
+            r_name = row.attributes.get("gene_name", gid)
+            gene_name.setdefault(gid, r_name)
+            ribo = _is_ribosomal(
+                row.attributes.get("transcript_type"),
+                row.attributes.get("gene_type"),
+                row.attributes.get("biotype"),
+                row.attributes.get("gene_name"),
+            )
+            if ribo:
+                gene_ribo[gid] = True
+            gene_strand.setdefault(gid, row.strand)
+            gene_seqname.setdefault(gid, row.seqname)
 
-        if row.feature == "gene":
-            gene_span[gid] = (row.start - 1, row.end)
-        elif row.feature == "exon":
-            s0, e0 = row.span_0
-            b = exon_bbox[gid]
-            b[0] = s0 if b[0] is None else min(b[0], s0)
-            b[1] = e0 if b[1] is None else max(b[1], e0)
-            gene_len[gid] += e0 - s0
-            e_start.append(s0)
-            e_end.append(e0)
-            e_strand.append(row.strand)
-            e_label.append(_block_label(row.seqname, row.strand, stranded))
-            e_gene.append(gid)
-            e_xid.append(row.attributes.get("exon_id") or f"{gid}_{len(e_xid)}")
-            e_ribo.append(ribo)
+            if row.feature == "gene":
+                gene_span[gid] = (row.start - 1, row.end)
+            elif row.feature == "exon":
+                s0, e0 = row.span_0
+                b = exon_bbox[gid]
+                b[0] = s0 if b[0] is None else min(b[0], s0)
+                b[1] = e0 if b[1] is None else max(b[1], e0)
+                gene_len[gid] += e0 - s0
+                e_start.append(s0)
+                e_end.append(e0)
+                e_strand.append(row.strand)
+                e_label.append(_block_label(row.seqname, row.strand, stranded))
+                e_gene.append(gid)
+                e_xid.append(row.attributes.get("exon_id") or f"{gid}_{len(e_xid)}")
+                e_ribo.append(ribo)
 
     # gene-body intervals: gene row if present, else the exon bounding box
     g_start, g_end, g_label, g_strand, g_gene, g_name, g_ribo = (
@@ -513,10 +566,31 @@ def run_rnaseqc(
     read_length = 0
     globin = np.array([gene_info.get(g, (g,))[0] in BLACKLISTED_GLOBINS for g in genes])
     groups = {label: i for i, label in enumerate(gtf_labels)}
+    missing_group = len(groups)
     for features in (ex_f, g_f):
         features["group"] = np.array(
             [groups[x] for x in features["label"]], dtype=np.uint32
         )
+
+    # Pre-map BAM reference_id (int) -> ruranges group id (int) to avoid
+    # per-read reference_name string allocations and dict lookups.
+    ref_names = bam_handle.references
+    if use_strand:
+        tid_group_plus = [
+            groups.get(r + "+", missing_group) if r in gtf_refs else -1
+            for r in ref_names
+        ]
+        tid_group_minus = [
+            groups.get(r + "-", missing_group) if r in gtf_refs else -1
+            for r in ref_names
+        ]
+        tid_group = None
+    else:
+        tid_group = [
+            groups.get(r, missing_group) if r in gtf_refs else -1 for r in ref_names
+        ]
+        tid_group_plus = tid_group_minus = None
+    is_rf = strand_mode == "rf"
 
     def consume_batch(db):
         nonlocal read_length
@@ -532,100 +606,208 @@ def run_rnaseqc(
         b_start: list[int] = []
         b_end: list[int] = []
         b_read: list[int] = []
-        b_label: list[str] = []
+        b_group: list[int] = []
+
+        # Local counter bindings eliminate ~15 dict lookups per read.
+        c_total = c_secondary = c_supplementary = c_qcfail = c_low_mapq = 0
+        c_unique_pass = c_unpaired_reads = c_mapped = c_mapped_dup = c_mapped_unique = 0
+        c_end1_mapped = c_end2_mapped = c_end1_mism = c_end2_mism = 0
+        c_end1_bases = c_end2_bases = c_mismatched_bases = c_total_bases = 0
+        c_total_pairs = c_dup_pairs = c_unique_frags = 0
+        c_high_q = c_low_q = c_reads_used = c_alignment_blocks = 0
+        local_read_len = read_length
+
+        rec_aligned_app = rec_aligned.append
+        rec_hq_app = rec_hq.append
+        rec_dup_app = rec_dup.append
+        rec_first_app = rec_first.append
+        rec_reverse_app = rec_reverse.append
+        rec_paired_app = rec_paired.append
+        rec_qname_app = rec_qname.append
+        rec_tlen_app = rec_tlen.append
+        b_start_app = b_start.append
+        b_end_app = b_end.append
+        b_read_app = b_read.append
+        b_group_app = b_group.append
+
+        _SKIP = SECONDARY | QCFAIL | SUPPLEMENTARY
+        _mq_min = mapping_quality
+        _bm_max = base_mismatch
+        _unpaired = unpaired
+        _use_strand = use_strand
+        _is_rf = is_rf
+        _tid_group = tid_group
+        _tid_p = tid_group_plus
+        _tid_m = tid_group_minus
+        _n_refs = len(ref_names)
 
         for read in islice(bam_handle, _BATCH):
             flag = read.flag
-            c["total"] += 1
+            c_total += 1
 
             if flag & SECONDARY:
-                c["secondary"] += 1
+                c_secondary += 1
             if flag & SUPPLEMENTARY:
-                c["supplementary"] += 1
+                c_supplementary += 1
             elif flag & QCFAIL:
-                c["qcfail"] += 1
-            elif read.mapping_quality < mapping_quality:
-                c["low_mapq"] += 1
+                c_qcfail += 1
+            elif read.mapping_quality < _mq_min:
+                c_low_mapq += 1
 
-            if flag & (SECONDARY | QCFAIL | SUPPLEMENTARY):
+            if flag & _SKIP:
                 continue  # not in "Unique Mapping, Vendor QC Passed Reads"
 
-            c["unique_pass"] += 1
-            if not (flag & PAIRED):
-                c["unpaired_reads"] += 1
+            c_unique_pass += 1
+            is_paired = bool(flag & PAIRED)
+            if not is_paired:
+                c_unpaired_reads += 1
             if flag & UNMAPPED:
                 continue
 
-            c["mapped"] += 1
-            if flag & DUPLICATE:
-                c["mapped_dup"] += 1
+            c_mapped += 1
+            is_dup = bool(flag & DUPLICATE)
+            if is_dup:
+                c_mapped_dup += 1
             else:
-                c["mapped_unique"] += 1
+                c_mapped_unique += 1
 
-            blocks = _cigar_blocks(read)
-            aligned = sum(e - s for s, e in blocks)
-            read_length = max(read_length, aligned)
-            nm = read.get_tag("NM") if read.has_tag("NM") else 0
-
-            if flag & PAIRED and not (flag & MATE_UNMAPPED):
-                if flag & FIRST_IN_PAIR:
-                    c["total_pairs"] += 1
-                    c["end1_mapped"] += 1
-                    c["end1_mism"] += nm
-                    c["end1_bases"] += aligned
-                    c["dup_pairs"] += 1 if flag & DUPLICATE else 0
-                    if not (flag & DUPLICATE):
-                        c["unique_frags"] += 1
+            cig = read.cigartuples
+            pos = read.reference_start
+            # Fast path for single-op contiguous alignments (85-99% of reads).
+            if cig and len(cig) == 1:
+                op0, len0 = cig[0]
+                if op0 == 0 or op0 == 7 or op0 == 8:
+                    aligned = len0
+                    n_blk = 1
+                    single_end = pos + len0
                 else:
-                    c["end2_mapped"] += 1
-                    c["end2_mism"] += nm
-                    c["end2_bases"] += aligned
-            c["total_bases"] += aligned
-            c["mismatched_bases"] += nm
+                    aligned = 0
+                    n_blk = 0
+                    single_end = -1
+            elif cig:
+                aligned = 0
+                n_blk = 0
+                single_end = -1
+                for op, length in cig:
+                    if op == 0 or op == 7 or op == 8:
+                        aligned += length
+                        n_blk += 1
+            else:
+                aligned = 0
+                n_blk = 0
+                single_end = -1
+
+            if aligned > local_read_len:
+                local_read_len = aligned
+            try:
+                nm = read.get_tag("NM")
+            except KeyError:
+                nm = 0
+
+            if is_paired and not (flag & MATE_UNMAPPED):
+                if flag & FIRST_IN_PAIR:
+                    c_total_pairs += 1
+                    c_end1_mapped += 1
+                    c_end1_mism += nm
+                    c_end1_bases += aligned
+                    if is_dup:
+                        c_dup_pairs += 1
+                    else:
+                        c_unique_frags += 1
+                else:
+                    c_end2_mapped += 1
+                    c_end2_mism += nm
+                    c_end2_bases += aligned
+            c_total_bases += aligned
+            c_mismatched_bases += nm
 
             high_q = (
-                nm <= base_mismatch
-                and (unpaired or bool(flag & PROPER_PAIR))
-                and read.mapping_quality >= mapping_quality
+                nm <= _bm_max
+                and (_unpaired or bool(flag & PROPER_PAIR))
+                and read.mapping_quality >= _mq_min
             )
-            c["high_q" if high_q else "low_q"] += 1
-            c["reads_used"] += 1
-            c["alignment_blocks"] += len(blocks)
+            if high_q:
+                c_high_q += 1
+            else:
+                c_low_q += 1
+            c_reads_used += 1
+            c_alignment_blocks += n_blk
 
-            if not blocks or read.reference_name not in gtf_refs:
+            if not n_blk:
+                continue
+            tid = read.reference_id
+            if tid < 0 or tid >= _n_refs:
+                continue
+            if _use_strand:
+                is_second = is_paired and not bool(flag & FIRST_IN_PAIR)
+                is_rev = bool(flag & REVERSE)
+                tx_minus = (not is_rev if _is_rf else is_rev) ^ is_second
+                grp = _tid_m[tid] if tx_minus else _tid_p[tid]
+            else:
+                grp = _tid_group[tid]
+            if grp < 0:
                 continue
 
             ridx = len(rec_aligned)
-            rec_aligned.append(aligned)
-            rec_hq.append(high_q)
-            rec_dup.append(bool(flag & DUPLICATE))
-            rec_first.append(bool(flag & FIRST_IN_PAIR) or unpaired)
-            rec_reverse.append(bool(flag & REVERSE))
-            rec_paired.append(bool(flag & PAIRED))
-            rec_qname.append(read.query_name if high_q and flag & PAIRED else "")
-            rec_tlen.append(abs(read.template_length) if flag & PAIRED else 0)
-            b_read.extend([ridx] * len(blocks))
-            if use_strand:
-                is_second = bool(flag & PAIRED) and not bool(flag & FIRST_IN_PAIR)
-                is_rev = bool(flag & REVERSE)
-                tx_minus = (not is_rev if strand_mode == "rf" else is_rev) ^ is_second
-                rstrand = "-" if tx_minus else "+"
+            rec_aligned_app(aligned)
+            rec_hq_app(high_q)
+            rec_dup_app(is_dup)
+            rec_first_app(bool(flag & FIRST_IN_PAIR) or _unpaired)
+            rec_reverse_app(bool(flag & REVERSE))
+            rec_paired_app(is_paired)
+            rec_qname_app(read.query_name if high_q and is_paired else "")
+            rec_tlen_app(abs(read.template_length) if is_paired else 0)
+
+            if single_end >= 0:
+                b_read_app(ridx)
+                b_group_app(grp)
+                b_start_app(pos)
+                b_end_app(single_end)
             else:
-                rstrand = "-" if flag & REVERSE else "+"
-            b_label.extend(
-                _block_label(read.reference_name, rstrand, use_strand) for _ in blocks
-            )
-            b_start.extend(s for s, _ in blocks)
-            b_end.extend(e for _, e in blocks)
+                p = pos
+                for op, length in cig:
+                    if op == 0 or op == 7 or op == 8:
+                        b_read_app(ridx)
+                        b_group_app(grp)
+                        b_start_app(p)
+                        p += length
+                        b_end_app(p)
+                    elif op == 3 or op == 2:
+                        p += length
+
+        read_length = local_read_len
+        c["total"] += c_total
+        c["secondary"] += c_secondary
+        c["supplementary"] += c_supplementary
+        c["qcfail"] += c_qcfail
+        c["low_mapq"] += c_low_mapq
+        c["unique_pass"] += c_unique_pass
+        c["unpaired_reads"] += c_unpaired_reads
+        c["mapped"] += c_mapped
+        c["mapped_dup"] += c_mapped_dup
+        c["mapped_unique"] += c_mapped_unique
+        c["end1_mapped"] += c_end1_mapped
+        c["end2_mapped"] += c_end2_mapped
+        c["end1_mism"] += c_end1_mism
+        c["end2_mism"] += c_end2_mism
+        c["end1_bases"] += c_end1_bases
+        c["end2_bases"] += c_end2_bases
+        c["mismatched_bases"] += c_mismatched_bases
+        c["total_bases"] += c_total_bases
+        c["total_pairs"] += c_total_pairs
+        c["dup_pairs"] += c_dup_pairs
+        c["unique_frags"] += c_unique_frags
+        c["high_q"] += c_high_q
+        c["low_q"] += c_low_q
+        c["reads_used"] += c_reads_used
+        c["alignment_blocks"] += c_alignment_blocks
 
         n_reads = len(rec_aligned)
         if len(b_start):
             b_start = np.asarray(b_start, dtype=np.int64)
             b_end = np.asarray(b_end, dtype=np.int64)
             b_read = np.asarray(b_read, dtype=np.int64)
-            b_label = np.fromiter(
-                (groups.get(x, len(groups)) for x in b_label), dtype=np.uint32
-            )
+            b_label = np.asarray(b_group, dtype=np.uint32)
             b_len = b_end - b_start
 
         rec_hq = np.asarray(rec_hq, dtype=bool)
