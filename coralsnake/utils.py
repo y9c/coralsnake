@@ -550,8 +550,10 @@ def format_file_size(size_bytes: int) -> str:
 def open_text(path: str | Path, mode: str = "rt"):
     """Self-contained text file opener supporting '-', .gz, .bz2, and .xz.
 
-    Uses Python's standard library (zero external xopen dependency). When
-    ``path == "-"`` returns a non-closing context wrapper around stdin/stdout.
+    Uses ``xopen`` opportunistically when installed (for multi-threaded pigz /
+    isal acceleration on large compressed files) and falls back seamlessly to
+    Python's standard library (zero required dependency). When ``path == "-"``,
+    returns a non-closing context wrapper around stdin/stdout.
     """
     from contextlib import nullcontext
     import bz2
@@ -565,6 +567,13 @@ def open_text(path: str | Path, mode: str = "rt"):
     if s == "-":
         return nullcontext(sys.stdin if is_read else sys.stdout)
     lower = s.lower()
+    if lower.endswith((".gz", ".bz2", ".xz", ".lzma")):
+        try:
+            from xopen import xopen as _xopen
+
+            return _xopen(s, text_mode)
+        except ImportError:
+            pass
     if lower.endswith(".gz"):
         return gzip.open(s, text_mode)
     if lower.endswith(".bz2"):
