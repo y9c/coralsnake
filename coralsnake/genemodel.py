@@ -462,9 +462,16 @@ class GeneModel:
 
     def remove_gene(self, gene_id: str) -> None:
         """Drop a gene (and its rows) from the annotation."""
-        self.genes.pop(gene_id, None)
+        self.remove_genes({gene_id})
+
+    def remove_genes(self, gene_ids: set[str]) -> None:
+        """Drop multiple genes in one O(N) pass over ``_all_rows``."""
+        if not gene_ids:
+            return
+        for gid in gene_ids:
+            self.genes.pop(gid, None)
         self._all_rows = [
-            r for r in self._all_rows if r.attributes.get("gene_id", None) != gene_id
+            r for r in self._all_rows if r.attributes.get("gene_id") not in gene_ids
         ]
 
     # -- output -------------------------------------------------------------
@@ -490,29 +497,25 @@ class GeneModel:
         * otherwise the plain ``path`` is written, and ``path + ".gz"`` (with
           its ``.tbi`` index) is produced alongside it.
         """
-        lines: list[str] = []
-        for comment in self.header:
-            lines.append(comment + "\n")
+        header_lines: list[str] = [comment + "\n" for comment in self.header]
         for comment in extra_comments:
             comment = comment.strip()
-            lines.append(
+            header_lines.append(
                 ("#" + comment if not comment.startswith("#") else comment) + "\n"
             )
-        body = []
+        rows: list[Feature] = []
         for gene in self.genes.values():
             for row in gene.rows:
                 if check:
                     self._check_row(row)
-                body.append(row.to_gtf_line())
+                rows.append(row)
         if sort:
-            body.sort(
-                key=lambda line: (
-                    line.split("\t")[0],
-                    int(line.split("\t")[3]),
-                    int(line.split("\t")[4]),
-                )
-            )
-        lines.extend(line + "\n" for line in body)
+            rows.sort(key=lambda r: (r.seqname, r.start, r.end))
+
+        def _write_body(fh) -> None:
+            fh.writelines(header_lines)
+            for row in rows:
+                fh.write(row.to_gtf_line() + "\n")
 
         if path.endswith(".gz"):
             if not bgzip:
@@ -523,18 +526,19 @@ class GeneModel:
             fd, tmp = tempfile.mkstemp(suffix=".gtf")
             try:
                 with os.fdopen(fd, "w") as fw:
-                    fw.writelines(lines)
+                    _write_body(fw)
                 pysam.tabix_compress(tmp, path, force=True)
-                pysam.tabix_index(path, preset="gff", force=True)
-            except Exception as e:  # pragma: no cover - best-effort indexing
-                LOGGER.warning(f"Skipping bgzip/tabix indexing: {e}")
+                try:
+                    pysam.tabix_index(path, preset="gff", force=True)
+                except Exception as e:  # pragma: no cover - best-effort indexing
+                    LOGGER.warning(f"Skipping tabix indexing: {e}")
             finally:
                 if os.path.exists(tmp):
                     os.remove(tmp)
             return
 
         with open(path, "w") as fw:
-            fw.writelines(lines)
+            _write_body(fw)
         if bgzip:
             try:
                 gz = path + ".gz"

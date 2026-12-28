@@ -197,12 +197,13 @@ def export_gtf(df: pl.DataFrame, path: str) -> str:
         .to_dicts()
     }
 
-    # exon rows per transcript, in 5'->3' order (Start_exon ascending)
-    exons_by_tx: dict[str, list[dict]] = {}
+    # exon rows per (gene_id, transcript_id), in 5'->3' order (Start_exon ascending)
+    exons_by_tx: dict[tuple[str, str], list[dict]] = {}
     for r in (
         work.sort(["gene_id", "transcript_id", "Start_exon"])
         .select(
             [
+                "gene_id",
                 "transcript_id",
                 "Chromosome",
                 "Start",
@@ -211,14 +212,13 @@ def export_gtf(df: pl.DataFrame, path: str) -> str:
                 "exon_number",
             ]
         )
-        .to_dicts()
+        .iter_rows(named=True)
     ):
-        exons_by_tx.setdefault(r["transcript_id"], []).append(r)
+        exons_by_tx.setdefault((r["gene_id"], r["transcript_id"]), []).append(r)
 
     def _attrs(mapping: dict) -> str:
-        return (
-            " ".join(f'{k} "{v}"' for k, v in mapping.items() if v not in (None, ""))
-            + ";"
+        return " ".join(
+            f'{k} "{v}";' for k, v in mapping.items() if v not in (None, "")
         )
 
     lines: list[str] = []
@@ -246,7 +246,7 @@ def export_gtf(df: pl.DataFrame, path: str) -> str:
         if has_bio and t.get("gene_biotype"):
             ta["gene_biotype"] = t["gene_biotype"]
         ta["transcript_id"] = t["transcript_id"]
-        exons = exons_by_tx.get(t["transcript_id"], [])
+        exons = exons_by_tx.get((t["gene_id"], t["transcript_id"]), [])
         ta["exon_count"] = str(len(exons))
         if level == 0:
             ta["tag"] = "Ensembl_canonical"

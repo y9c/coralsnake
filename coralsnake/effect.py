@@ -365,14 +365,12 @@ def _tx_sequence(fasta, chrom, transcript):
 
 
 def _codon_and_aa(transcript, t_pos, coding_pos, cds):
-    """Return ``(codon_ref, aa_ref)`` for a CDS position."""
+    """Return ``(codon_ref, aa_ref)`` for a CDS position in O(1)."""
     codon_start = (coding_pos // 3) * 3
     codon_ref = cds[codon_start : codon_start + 3]
-    aa_seq = _translate(cds)
-    aa_idx = coding_pos // 3
-    aa_ref = None
-    if aa_idx < len(aa_seq):
-        aa_ref = aa_seq[aa_idx]
+    aa_ref = (
+        CODON_TABLE.get(_to_rna(codon_ref), "X") if len(codon_ref) == 3 else None
+    )
     return codon_ref, aa_ref
 
 

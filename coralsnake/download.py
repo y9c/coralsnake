@@ -315,16 +315,22 @@ def _gunzip_to(src: Path, dst: Path) -> None:
     import gzip
 
     tmp = dst.with_name(dst.name + ".tmp")
-    with gzip.open(src, "rb") as fin, open(tmp, "wb") as fout:
-        shutil.copyfileobj(fin, fout)
-    os.replace(tmp, dst)
+    try:
+        with gzip.open(src, "rb") as fin, open(tmp, "wb") as fout:
+            shutil.copyfileobj(fin, fout)
+        os.replace(tmp, dst)
+    except Exception:
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
+        raise
 
 
 def _check_genome_headers(ref_name: str, fa_path: Path) -> set[str] | None:
     """Cross-check genome FASTA headers against the reference's contigs.
 
-    Raises RuntimeError if there is no overlap at all (wrong genome / naming
-    scheme); returns the set of contigs without sequence (None if the
+    Reads contig names from ``{fa_path}.fai`` when present (O(contigs)) rather
+    than scanning a multi-GB FASTA file. Raises RuntimeError if there is no
+    overlap at all; returns the set of contigs without sequence (None if the
     reference parquet is not cached and the check was skipped).
     """
     import polars as pl
@@ -343,11 +349,18 @@ def _check_genome_headers(ref_name: str, fa_path: Path) -> set[str] | None:
         .collect()["Chromosome"]
         .to_list()
     )
+    fai_path = Path(str(fa_path) + ".fai")
     headers = set()
-    with open(fa_path, "r", errors="replace") as fh:
-        for line in fh:
-            if line.startswith(">"):
-                headers.add(line[1:].split(None, 1)[0])
+    if fai_path.exists():
+        with open(fai_path, "r", errors="replace") as fh:
+            for line in fh:
+                if line.strip():
+                    headers.add(line.split("\t", 1)[0])
+    else:
+        with open(fa_path, "r", errors="replace") as fh:
+            for line in fh:
+                if line.startswith(">"):
+                    headers.add(line[1:].split(None, 1)[0])
 
     if not chroms & headers:
         raise RuntimeError(

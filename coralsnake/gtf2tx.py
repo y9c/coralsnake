@@ -81,6 +81,7 @@ def read_gtf(gtf_file, is_gff=False, keep_annotation=False):
             exon_id = int(exon_id)
 
         # infer transcript_support_level
+        priority = (10, 0)
         if "tag" in d:
             tags = d["tag"].split("; ")
             if "MANE_Select" in tags:
@@ -89,15 +90,12 @@ def read_gtf(gtf_file, is_gff=False, keep_annotation=False):
                 priority = (0, 1)
             elif "basic" in tags:
                 priority = (0, 2)
-            else:
-                priority = (10, 0)
-        elif (
-            "transcript_support_level" in d
+        if (
+            priority[0] == 10
+            and "transcript_support_level" in d
             and (sl := d.get("transcript_support_level", "").split()[0]).isdigit()
         ):
             priority = (1, int(sl))
-        else:
-            priority = (10, 0)
 
         # update transcript biotype
         if (gene_biotype := gene_info[gene_id].get("gene_biotype", "")) != "" and d.get(
@@ -106,8 +104,9 @@ def read_gtf(gtf_file, is_gff=False, keep_annotation=False):
             d["transcript_biotype"] = gene_biotype
 
         tx = gene_dict[gene_id][transcript_id]
-        # do not need to check priority is set or not
-        tx.priority = priority
+        # Keep the highest priority (lowest tuple) seen across all rows of this transcript.
+        if priority < tx.priority:
+            tx.priority = priority
 
         # keep annotation info
         if keep_annotation:
@@ -181,7 +180,7 @@ def rank_transcript(tx_id, tx_info):
         return (3, int(tx_id.split("-")[-1]))
     # start from 100 to 100,000, longer transcript will have higher priority
     tx_len = tx_info.length
-    return (4, 100_100 - tx_len if tx_len < 100_000 else 100_001)
+    return (4, -tx_len)
 
 
 # Define valid characters
@@ -236,9 +235,9 @@ def parse_file(
     seq_upper=False,
     line_length=0,
 ):
-    gene_dict = read_gtf(
-        gtf_file, is_gff=gtf_file.endswith("gff") or gtf_file.endswith("gff3")
-    )
+    from .genemodel import detect_gff
+
+    gene_dict = read_gtf(gtf_file, is_gff=detect_gff(gtf_file))
     from contextlib import ExitStack
 
     with ExitStack() as stack:

@@ -10,6 +10,7 @@
 import bisect
 import multiprocessing as mp
 import os
+import re
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 
@@ -24,9 +25,17 @@ from .utils import (
     reverse_complement,
 )
 
+try:
+    from . import seqops as _seqops
+
+    _SEQOPS_REVERSE_MD = getattr(_seqops, "reverse_md", None)
+except ImportError:  # pragma: no cover - compiled extension absent
+    _SEQOPS_REVERSE_MD = None
+
 LOGGER = get_logger(__name__)
 
 COMP = str.maketrans("ACGTNacgtn", "TGCANtgcan")
+_MD_TOKEN_RE = re.compile(r"([0-9]+)|([A-Za-z])|(\^[A-Za-z]+)")
 
 
 @lru_cache(maxsize=10000)
@@ -41,10 +50,9 @@ def flip_flag(flag):
 def _reverse_md_python(md: str) -> str:
     # Parse MD into components: numbers, mismatches, deletions
     parts = []
-    import re
 
     # Match numbers, mismatches (single base), or deletions (^ followed by bases)
-    for m in re.finditer(r"([0-9]+)|([A-Z])|(\^[A-Z]+)", md):
+    for m in _MD_TOKEN_RE.finditer(md):
         if m.group(1) is not None:  # Number
             parts.append(int(m.group(1)))
         elif m.group(2):  # Mismatch base
@@ -79,17 +87,11 @@ def reverse_md(md: str) -> str:
     implementation, which is kept as a fallback for builds without the
     compiled extension.
     """
-    try:
-        from . import seqops
-    except ImportError:  # pragma: no cover - compiled extension absent
-        return _reverse_md_python(md)
-    try:
-        return seqops.reverse_md(md)
-    except AttributeError:  # pragma: no cover - older compiled extension
-        return _reverse_md_python(md)
+    if _SEQOPS_REVERSE_MD is not None:
+        return _SEQOPS_REVERSE_MD(md)
+    return _reverse_md_python(md)
 
 
-@lru_cache(maxsize=100000)
 def transcript_to_genome(
     transcript_pos: int, transcript: Transcript
 ) -> tuple[int, int]:
@@ -188,25 +190,34 @@ def remap_to_genome(
     new_align.reference_start = genome_pos
 
     new_cigar = []
+
+    def _append_cigar(c_op: int, c_len: int):
+        if c_len <= 0:
+            return
+        if new_cigar and new_cigar[-1][0] == c_op:
+            new_cigar[-1] = (c_op, new_cigar[-1][1] + c_len)
+        else:
+            new_cigar.append((c_op, c_len))
+
     for op, length in cigartuples:
         if op in (0, 2, 7, 8):  # M, D, =, X consume the reference
             while length > 0:
                 current_exon = transcript.exons_forwards[exon_index]
                 exon_remaining = current_exon.end - genome_pos
                 if length <= exon_remaining:
-                    new_cigar.append((op, length))
+                    _append_cigar(op, length)
                     genome_pos += length
                     length = 0
                 else:
                     if exon_remaining > 0:
-                        new_cigar.append((op, exon_remaining))
+                        _append_cigar(op, exon_remaining)
                         genome_pos += exon_remaining
                         length -= exon_remaining
                     if exon_index + 1 < len(transcript.exons_forwards):
                         next_exon = transcript.exons_forwards[exon_index + 1]
                         intron_length = next_exon.start - current_exon.end
                         if intron_length > 0:
-                            new_cigar.append((3, intron_length))
+                            _append_cigar(3, intron_length)
                             genome_pos = next_exon.start
                         else:
                             # overlapping/adjacent exons: no intron to emit; don't rewind genome_pos
@@ -215,7 +226,7 @@ def remap_to_genome(
                     else:
                         raise ValueError("CIGAR extends beyond the last exon")
         else:  # Insertion, clipping or padding
-            new_cigar.append((op, length))
+            _append_cigar(op, length)
 
     new_align.cigartuples = new_cigar
     if new_align.reference_end > header.get_reference_length(transcript.chrom):

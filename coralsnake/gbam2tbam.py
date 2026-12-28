@@ -150,10 +150,29 @@ def _per_query_disposition(align, meta):
         return offs[idx] + (g - es if strand == "+" else ee - 1 - g)
 
     def containing(g):
-        for i, (es, ee) in enumerate(exons):
-            if es <= g < ee:
-                return i
-        return None
+        # Exons are in 5'->3' transcript order (ascending on '+', descending on '-').
+        if strand == "+":
+            lo, hi = 0, len(exons)
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if exons[mid][1] <= g:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            if lo < len(exons) and exons[lo][0] <= g < exons[lo][1]:
+                return lo
+            return None
+        else:
+            lo, hi = 0, len(exons)
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if exons[mid][0] > g:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            if lo < len(exons) and exons[lo][0] <= g < exons[lo][1]:
+                return lo
+            return None
 
     seq = align.query_sequence or ""
     qlen = len(seq)
@@ -173,8 +192,8 @@ def _per_query_disposition(align, meta):
                 q += 1
         elif op == 3:  # N: reference-only (intron) - advance genome
             g += length
-        elif op == 6:  # P: reference-only (padding) - advance genome
-            g += length
+        elif op == 6:  # P: silent deletion from padded ref - consumes neither
+            pass
         elif op == 4:  # S: query only (soft clip)
             for _ in range(length):
                 qdisp.append("C")
@@ -256,7 +275,7 @@ def _make_segment(align, meta, t_header, cigar, t_start, t_end):
         new.query_qualities = align.query_qualities
     for key, value in align.get_tags():
         # reference-position-dependent tags are stale on the new reference
-        if key in ("NM", "MD", "AS", "XS", "YS", "XA", "SA", "XC"):
+        if key in ("NM", "MD", "AS", "XS", "YS", "XA", "SA", "XC", "MC"):
             continue
         new.set_tag(key, value)
     new.reference_start = t_start
@@ -323,8 +342,8 @@ def _remap_with_d(align, meta, t_header):
                 g += 1
         elif op == 3:  # N (intron)
             g += length
-        elif op == 6:  # P (padding): reference-only - advance genome
-            g += length
+        elif op == 6:  # P (padding): consumes neither query nor reference
+            pass
     if not events:
         return None
     events.sort()  # by transcript position -> increasing t for both strands
@@ -349,6 +368,8 @@ def _remap_with_d(align, meta, t_header):
             last_t = t
         else:
             return None  # overlapping bases - bail
+    if strand == "-":
+        leading_s, trailing_s = trailing_s, leading_s
     if leading_s:
         out.insert(0, [4, leading_s])
     if trailing_s:
@@ -398,21 +419,74 @@ def _overlap_len(meta, align):
     return sum(max(0, min(re, ee) - max(rs, es)) for (es, ee) in meta["exons"])
 
 
-def _pick_transcript(annot, align):
+def _build_chrom_index(annot):
+    """Build per-chromosome interval index for O(log T + k) transcript lookup."""
+    by_chrom = {}
+    for order, (tid, meta) in enumerate(annot.items()):
+        exons = meta["exons"]
+        if not exons:
+            continue
+        tx_start = min(e[0] for e in exons)
+        tx_end = max(e[1] for e in exons)
+        by_chrom.setdefault(meta["chrom"], []).append(
+            (tx_start, tx_end, order, tid, meta)
+        )
+    index = {}
+    for chrom, entries in by_chrom.items():
+        entries.sort(key=lambda x: (x[0], x[1], x[2]))
+        starts = [e[0] for e in entries]
+        max_ends = []
+        cur = -1
+        for e in entries:
+            if e[1] > cur:
+                cur = e[1]
+            max_ends.append(cur)
+        index[chrom] = (starts, max_ends, entries)
+    return index
+
+
+def _pick_transcript(annot, align, chrom_index=None):
     """Choose the best transcript: prefer full containment, then most overlap.
 
     Only transcripts on the read's own chromosome are considered (a read must
     never be assigned across chromosomes just because its coordinates overlap).
     """
+    rs, re = align.reference_start, align.reference_end
+    if chrom_index is not None:
+        bucket = chrom_index.get(align.reference_name)
+        if not bucket:
+            return None
+        import bisect
+
+        starts, max_ends, entries = bucket
+        hi = bisect.bisect_left(starts, re)
+        candidates = []
+        k = hi - 1
+        while k >= 0 and max_ends[k] > rs:
+            ts, te, order, tid, meta = entries[k]
+            if te > rs and ts < re:
+                candidates.append((order, tid, meta))
+            k -= 1
+        if len(candidates) > 1:
+            candidates.sort(key=lambda x: x[0])
+        candidates = [(tid, meta) for _, tid, meta in candidates]
+    else:
+        candidates = [
+            (tid, meta)
+            for tid, meta in annot.items()
+            if meta["chrom"] == align.reference_name
+        ]
+
     best, best_score = None, -1
-    for tid, meta in annot.items():
-        if meta["chrom"] != align.reference_name:
-            continue
+    blocks = None
+    for tid, meta in candidates:
         if not _overlaps(meta, align):
             continue
+        if blocks is None:
+            blocks = align.get_blocks()
         contained = all(
             any(es <= b0 and ee >= b1 for (es, ee) in meta["exons"])
-            for (b0, b1) in align.get_blocks()
+            for (b0, b1) in blocks
         )
         score = (10**9 if contained else 0) + _overlap_len(meta, align)
         if score > best_score:
@@ -490,11 +564,11 @@ def _set_mate(new, align, meta, tid):
     new.next_reference_start = mate_t
 
 
-def _remap_one(align, annot, t_header):
+def _remap_one(align, annot, t_header, chrom_index=None):
     """Remap a single read; return an AlignedSegment or None (skipped)."""
     if align.is_unmapped or align.reference_name is None:
         return None
-    tid = _pick_transcript(annot, align)
+    tid = _pick_transcript(annot, align, chrom_index=chrom_index)
     if tid is None:
         return None
     new = remap_read(align, annot[tid], t_header)
@@ -507,21 +581,24 @@ def _remap_one(align, annot, t_header):
 
 
 def _convert_single(in_bam, out_bam, annot, t_header):
+    chrom_index = _build_chrom_index(annot)
     for align in track(in_bam, description="Processing..."):
-        new = _remap_one(align, annot, t_header)
+        new = _remap_one(align, annot, t_header, chrom_index=chrom_index)
         if new is not None:
             out_bam.write(new)
 
 
 # Worker globals for multiprocessing
 _WORKER_ANNOT = None
+_WORKER_CHROM_INDEX = None
 _WORKER_THEADER = None
 _WORKER_GHEADER = None
 
 
 def _init_worker(annot_flattened, genome_header_dict, t_header_dict):
-    global _WORKER_ANNOT, _WORKER_THEADER, _WORKER_GHEADER
+    global _WORKER_ANNOT, _WORKER_CHROM_INDEX, _WORKER_THEADER, _WORKER_GHEADER
     _WORKER_ANNOT = annot_flattened
+    _WORKER_CHROM_INDEX = _build_chrom_index(annot_flattened)
     _WORKER_THEADER = pysam.AlignmentHeader.from_dict(t_header_dict)
     _WORKER_GHEADER = pysam.AlignmentHeader.from_dict(genome_header_dict)
 
@@ -535,7 +612,9 @@ def _process_chunk(chunk_strings):
     th = _WORKER_THEADER
     for s in chunk_strings:
         align = pysam.AlignedSegment.fromstring(s, gh)
-        new = _remap_one(align, _WORKER_ANNOT, th)
+        new = _remap_one(
+            align, _WORKER_ANNOT, th, chrom_index=_WORKER_CHROM_INDEX
+        )
         if new is not None:
             out.append(new.to_string())
     return out

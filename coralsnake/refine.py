@@ -517,13 +517,15 @@ class GtfRefiner:
         features_counter = defaultdict(int)
         succeeded = 0
         skipped_rows = []
+        failed_gene_ids: set[str] = set()
         for gene in list(annotation.iter_genes()):
             features_counter[tuple(sorted({r.feature for r in gene.rows}))] += 1
             if self.process_gene(gene):
                 succeeded += 1
             else:
                 skipped_rows.extend(list(gene.rows))
-                annotation.remove_gene(gene.gene_id)
+                failed_gene_ids.add(gene.gene_id)
+        annotation.remove_genes(failed_gene_ids)
 
         if total_genes:
             LOGGER.info(

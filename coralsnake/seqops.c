@@ -1,5 +1,6 @@
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
+#include <ctype.h>
 #include <string.h>
 #include <zlib.h>
 
@@ -60,6 +61,7 @@ static PyObject* score_and_tag(PyObject* self, PyObject* args) {
 static PyObject* reverse_complement(PyObject* self, PyObject* args) {
     const char* seq; if (!PyArg_ParseTuple(args, "s", &seq)) return NULL;
     Py_ssize_t len = strlen(seq); char* rc = (char*)malloc((size_t)len + 1);
+    if (!rc) return PyErr_NoMemory();
     static char complement[256]; static int initialized = 0;
     if (!initialized) {
         for (int i = 0; i < 256; i++) complement[i] = (char)i;
@@ -75,11 +77,14 @@ static PyObject* batch_base_conversion(PyObject* self, PyObject* args) {
     PyObject* seq_list; const char *from_bases, *to_bases;
     if (!PyArg_ParseTuple(args, "O!ss", &PyList_Type, &seq_list, &from_bases, &to_bases)) return NULL;
     Py_ssize_t n = PyList_Size(seq_list); PyObject* result_list = PyList_New(n);
+    if (!result_list) return NULL;
     char lookup[256]; memset(lookup, 0, 256);
     for (int i = 0; from_bases[i] && to_bases[i]; i++) {
-        lookup[(unsigned char)from_bases[i]] = to_bases[i];
-        if (from_bases[i] >= 'A' && from_bases[i] <= 'Z') lookup[(unsigned char)from_bases[i] + 32] = to_bases[i] + 32;
-        else if (from_bases[i] >= 'a' && from_bases[i] <= 'z') lookup[(unsigned char)from_bases[i] - 32] = to_bases[i] - 32;
+        unsigned char fb = (unsigned char)from_bases[i];
+        unsigned char tb = (unsigned char)to_bases[i];
+        lookup[fb] = (char)tb;
+        if (fb >= 'A' && fb <= 'Z') lookup[fb + 32] = (char)tolower(tb);
+        else if (fb >= 'a' && fb <= 'z') lookup[fb - 32] = (char)toupper(tb);
     }
     for (Py_ssize_t i = 0; i < n; i++) {
         PyObject* item = PyList_GetItem(seq_list, i);
@@ -88,6 +93,7 @@ static PyObject* batch_base_conversion(PyObject* self, PyObject* args) {
         const char* seq = PyUnicode_AsUTF8AndSize(item, &len);
         if (seq == NULL) { Py_DECREF(result_list); return NULL; }  /* non-str item */
         char* target = (char*)malloc((size_t)len + 1);
+        if (!target) { Py_DECREF(result_list); return PyErr_NoMemory(); }
         for (Py_ssize_t j = 0; j < len; j++) { unsigned char c = (unsigned char)seq[j]; target[j] = lookup[c] ? lookup[c] : (char)c; }
         target[len] = '\0';
         PyObject* py_str = PyUnicode_FromStringAndSize(target, len);
@@ -105,16 +111,34 @@ static PyObject* convert_fasta_file(PyObject* self, PyObject* args) {
     FILE* out = fopen(out_fa, "w"); if (!out) { gzclose(in); return PyErr_SetFromErrno(PyExc_IOError); }
     char lookup[256]; memset(lookup, 0, 256);
     for (int i=0; f_bases[i] && t_fa[i]; i++) {
-        lookup[(unsigned char)f_bases[i]] = t_fa[i];
-        if (f_bases[i]>='A' && f_bases[i]<='Z') lookup[(unsigned char)f_bases[i]+32] = t_fa[i]+32;
-        else if (f_bases[i]>='a' && f_bases[i]<='z') lookup[(unsigned char)f_bases[i]-32] = t_fa[i]-32;
+        unsigned char fb = (unsigned char)f_bases[i];
+        unsigned char tb = (unsigned char)t_fa[i];
+        lookup[fb] = (char)tb;
+        if (fb >= 'A' && fb <= 'Z') lookup[fb + 32] = (char)tolower(tb);
+        else if (fb >= 'a' && fb <= 'z') lookup[fb - 32] = (char)toupper(tb);
     }
     char buf[65536];
+    int at_line_start = 1;
+    int in_header = 0;
+    int write_err = 0;
+    Py_BEGIN_ALLOW_THREADS
     while (gzgets(in, buf, sizeof(buf))) {
-        if (buf[0] == '>') fputs(buf, out);
-        else { for (int i=0; buf[i]; i++) { unsigned char c = (unsigned char)buf[i]; if (lookup[c]) buf[i] = lookup[c]; } fputs(buf, out); }
+        size_t len = strlen(buf);
+        if (at_line_start) in_header = (buf[0] == '>');
+        if (!in_header) {
+            for (size_t i = 0; i < len; i++) {
+                unsigned char c = (unsigned char)buf[i];
+                if (lookup[c]) buf[i] = lookup[c];
+            }
+        }
+        if (fputs(buf, out) == EOF) { write_err = 1; break; }
+        at_line_start = (len > 0 && buf[len - 1] == '\n');
     }
-    gzclose(in); fclose(out); Py_RETURN_NONE;
+    gzclose(in);
+    if (fclose(out) != 0) write_err = 1;
+    Py_END_ALLOW_THREADS
+    if (write_err) return PyErr_SetFromErrno(PyExc_IOError);
+    Py_RETURN_NONE;
 }
 
 /* reverse_md(md) — C port of tbam2gbam's Python reverse_md.
@@ -144,6 +168,11 @@ static inline unsigned char md_complement(unsigned char c) {
         case 'G': return 'C';
         case 'T': return 'A';
         case 'N': return 'N';
+        case 'a': return 't';
+        case 'c': return 'g';
+        case 'g': return 'c';
+        case 't': return 'a';
+        case 'n': return 'n';
         default: return c;
     }
 }
