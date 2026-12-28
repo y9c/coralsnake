@@ -15,7 +15,7 @@
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
   </button>
   <div class="site-title-box">
-    <a class="site-title" href="index.html"><img class="site-logo" src="coralsnake_logo.svg?v=3" alt="coralsnake logo" style="height:26px;width:auto;"><span>coralsnake</span></a>
+    <a class="site-title" href="index.html"><img class="site-logo" src="coralsnake_logo.svg?v=5" alt="coralsnake logo" style="height:26px;width:auto;"><span>coralsnake</span></a>
     <span class="site-badge">exon-aware RNA</span>
   </div>
   <div class="site-aux">
@@ -46,7 +46,7 @@
     </ul>
     <div class="nav-meta-card">
       <strong>Quick Install</strong>
-      Requires Python &ge; 3.12 (Polars + ruranges + pysam).
+      Python &ge; 3.12 &middot; Polars 2 + ruranges + pysam (optional <code>[plot]</code>, <code>[group]</code>).
       <code>pip install coralsnake</code>
     </div>
   </nav>
@@ -88,11 +88,13 @@ coralsnake liftover -d g2t --table -i sites.tsv -o tx_sites.tsv -a annotation.ts
 coralsnake qc -i se.bam -g GRCh38 -o qc/ -u --stranded RF</code></pre>
       <p>Writes <code>{sample}.metrics.tsv</code>, <code>{sample}.gene_reads.tsv</code>, <code>{sample}.gene_tpm.tsv</code>, <code>{sample}.exon_reads.tsv</code>, and (for paired-end runs) <code>{sample}.fragmentSizes.txt</code>.</p>
 
-      <h2 id="annotate"><code>annotate</code>, <code>motif</code>, <code>coordinate</code> &amp; <code>logo</code></h2>
+      <h2 id="annotate"><code>annotate</code>, <code>motif</code>, <code>coordinate</code>, <code>group</code> &amp; <code>logo</code></h2>
 <pre><code>coralsnake annotate -i sites.tsv -o annotated.tsv --reference-gtf annotation.gtf -c 1,2,3 -H
 coralsnake motif -i sites.tsv -o motifs.tsv -f genome.fa -n 2,3 -c 1,2,3
 coralsnake coordinate -i sites.tsv -o mapped.tsv -M U2E
+coralsnake group -f genes.fa -g genes.gtf -o grouped.tsv --output-consensus consensus.fa --threads 8
 coralsnake logo -i motifs.tsv --matrix logo_scores.tsv -o logo.svg</code></pre>
+      <p><strong>Optional extras:</strong> install <code>pip install "coralsnake[plot]"</code> for matplotlib figures (<code>metagene -p</code>, <code>logo -o</code>), and <code>pip install "coralsnake[group]"</code> for <code>pyfamsa</code> multiple sequence alignment in <code>coralsnake group</code>. Core installs require only 6 lightweight packages (<code>polars&ge;2</code>, <code>ruranges</code>, <code>numpy</code>, <code>pysam</code>, <code>rich</code>, <code>rich-click</code>) &mdash; no <code>scipy</code> or <code>xopen</code> required.</p>
 
     </main>
     <footer class="site-footer">

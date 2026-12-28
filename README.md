@@ -5,7 +5,7 @@
 
 <p align="center">
     <picture>
-        <img alt="coralsnake logo" src="https://coralsnake.yech.science/coralsnake_logo.svg?v=3" style="width: 52%">
+        <img alt="coralsnake logo" src="https://coralsnake.yech.science/coralsnake_logo.svg?v=5" style="width: 52%">
     </picture>
 </p>
 

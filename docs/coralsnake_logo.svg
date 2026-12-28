@@ -546,93 +546,89 @@
 
   <!-- Layer 4: Realistic anatomical snake head & forked tongue -->
 
-  <!-- Realistic anatomical snake head (Elapidae / coral snake profile) -->
+  <!-- Sharp, sleek, realistic snake head with angular jaw & pointed snout -->
   <g id="snake-head" filter="url(#soft-shadow)">
-    <!-- Delicate elastic forked tongue emerging from rostral notch -->
-    <path d="M 455.5 41.5 C 449.5 31.5, 444.5 24.5, 439.5 19.5"
-          fill="none" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round"/>
-    <!-- Left fork tine -->
-    <path d="M 440.5 20.5 C 434.5 16.5, 428.5 14.5, 423.0 13.8"
-          fill="none" stroke="#0f172a" stroke-width="1.8" stroke-linecap="round"/>
-    <!-- Right fork tine -->
-    <path d="M 440.5 20.5 C 441.2 13.5, 443.8 8.0, 448.2 4.2"
-          fill="none" stroke="#0f172a" stroke-width="1.8" stroke-linecap="round"/>
-    <!-- Subtle specular glint along tongue -->
-    <path d="M 454.5 40.5 C 449.5 32.0, 445.0 25.5, 440.5 20.5"
-          fill="none" stroke="#64748b" stroke-width="0.7" stroke-linecap="round" opacity="0.55"/>
+    <!-- Razor-thin elastic forked tongue flicking sharply up-left -->
+    <path d="M 447.5 34.0 C 441.0 25.0, 435.5 19.0, 430.5 14.8"
+          fill="none" stroke="#091116" stroke-width="2.1" stroke-linecap="round"/>
+    <path d="M 431.2 15.5 C 424.8 11.8, 418.8 10.2, 413.2 9.8"
+          fill="none" stroke="#091116" stroke-width="1.55" stroke-linecap="round"/>
+    <path d="M 431.2 15.5 C 431.8 9.2, 434.2 4.5, 438.4 1.2"
+          fill="none" stroke="#091116" stroke-width="1.55" stroke-linecap="round"/>
+    <path d="M 446.8 33.2 C 441.5 25.5, 436.5 20.0, 431.2 15.5"
+          fill="none" stroke="#64748b" stroke-width="0.65" stroke-linecap="round" opacity="0.55"/>
 
-    <!-- Subtle white halo around head contour for clean contrast on dark & light backgrounds -->
-    <path d="M 461.5 104.0
-             C 457.0 95.5, 452.5 85.0, 450.2 73.5
-             C 448.0 62.5, 449.0 50.0, 452.8 41.5
-             C 455.5 35.5, 460.5 33.8, 466.5 36.2
-             C 474.5 39.4, 482.5 48.2, 487.8 60.5
-             C 492.8 72.2, 494.2 85.8, 490.2 96.5
-             C 487.5 103.5, 483.8 107.8, 481.2 110.5
-             C 475.5 108.5, 467.8 106.5, 461.5 104.0 Z"
-          fill="none" stroke="#ffffff" stroke-width="3.0" stroke-linejoin="round" opacity="0.86"/>
+    <!-- White separation halo around sleek angular head -->
+    <path d="M 461.8 104.5
+             L 455.2 92.0
+             C 448.8 81.5, 445.2 70.0, 444.8 57.5
+             C 444.5 46.5, 446.0 37.5, 448.8 31.8
+             C 450.2 29.0, 452.8 28.5, 455.8 30.2
+             C 464.5 35.2, 474.5 45.2, 483.5 58.5
+             C 491.5 70.5, 496.2 84.0, 493.8 94.2
+             C 492.0 101.8, 486.8 106.5, 481.2 110.2
+             C 475.2 108.5, 467.8 106.8, 461.8 104.5 Z"
+          fill="none" stroke="#ffffff" stroke-width="3.0" stroke-linejoin="round" opacity="0.88"/>
 
-    <!-- Main anatomical head base: narrowed neck -> full temporal jaw -> tapered snout -->
-    <path d="M 461.5 104.0
-             C 457.0 95.5, 452.5 85.0, 450.2 73.5
-             C 448.0 62.5, 449.0 50.0, 452.8 41.5
-             C 455.5 35.5, 460.5 33.8, 466.5 36.2
-             C 474.5 39.4, 482.5 48.2, 487.8 60.5
-             C 492.8 72.2, 494.2 85.8, 490.2 96.5
-             C 487.5 103.5, 483.8 107.8, 481.2 110.5
-             C 475.5 108.5, 467.8 106.5, 461.5 104.0 Z"
-          fill="url(#head-grad)" stroke="#050a0d" stroke-width="1.25" stroke-linejoin="round"/>
+    <!-- Sleek angular spearhead silhouette: crisp jaw angles + tapered pointed snout -->
+    <path d="M 461.8 104.5
+             L 455.2 92.0
+             C 448.8 81.5, 445.2 70.0, 444.8 57.5
+             C 444.5 46.5, 446.0 37.5, 448.8 31.8
+             C 450.2 29.0, 452.8 28.5, 455.8 30.2
+             C 464.5 35.2, 474.5 45.2, 483.5 58.5
+             C 491.5 70.5, 496.2 84.0, 493.8 94.2
+             C 492.0 101.8, 486.8 106.5, 481.2 110.2
+             C 475.2 108.5, 467.8 106.8, 461.8 104.5 Z"
+          fill="url(#head-grad)" stroke="#04080b" stroke-width="1.25" stroke-linejoin="round"/>
 
-    <!-- Distinct ivory-white nuchal collar band hugging the base of the skull -->
-    <path d="M 460.5 101.2 C 468.5 104.0, 478.0 105.0, 486.0 101.5 L 483.5 108.2 C 475.8 111.0, 467.5 109.8, 460.8 106.5 Z"
+    <!-- Crisp ivory-white nuchal collar band hugging skull base -->
+    <path d="M 460.8 101.2 C 468.8 104.2, 478.2 105.2, 486.5 101.4 L 483.6 108.2 C 475.8 111.0, 467.6 109.8, 461.0 106.5 Z"
           fill="url(#band-white)" opacity="0.96"/>
 
-    <!-- Sculpted jaw & cheek highlight (gives 3D muscular volume to the temporal region) -->
-    <path d="M 455.5 40.5 C 462.5 38.0, 471.5 43.2, 479.0 53.5 C 485.8 63.0, 489.2 75.5, 488.2 87.5
-             C 486.2 75.0, 481.5 63.0, 474.5 54.0 C 468.2 46.2, 461.0 42.0, 455.5 40.5 Z"
-          fill="url(#head-gloss)" opacity="0.62"/>
+    <!-- Sharp dorsal ridge & cheekbone specular highlight -->
+    <path d="M 451.5 32.5 C 459.0 35.0, 469.2 44.0, 478.5 57.5 C 486.2 69.0, 491.0 81.2, 490.2 91.5
+             C 487.5 79.2, 481.8 66.5, 473.5 55.5 C 465.8 45.2, 457.5 36.8, 451.5 32.5 Z"
+          fill="url(#head-gloss)" opacity="0.68"/>
 
-    <!-- Anatomical cephalic shields (frontal, parietal, prefrontal, supraocular plates) -->
-    <g fill="none" stroke="#64748b" stroke-width="0.72" stroke-linecap="round" opacity="0.46">
-      <!-- Frontal shield (central crown plate) -->
-      <path d="M 461.0 55.5 L 467.8 53.2 L 474.5 62.5 L 472.0 74.0 L 464.2 73.5 L 459.5 64.5 Z"/>
-      <!-- Parietal shields (twin rear skull plates) -->
-      <path d="M 472.0 74.0 C 478.0 78.5, 482.5 86.5, 482.0 95.5"/>
-      <path d="M 464.2 73.5 C 467.2 81.5, 470.5 89.5, 473.5 97.5"/>
-      <!-- Prefrontal / internasal plates toward snout -->
-      <path d="M 454.8 45.5 C 459.5 44.5, 464.5 47.5, 467.8 53.2"/>
-      <path d="M 451.8 56.5 C 455.5 55.2, 458.5 55.2, 461.0 55.5"/>
-      <!-- Supralabial (upper jaw) scale suture line -->
-      <path d="M 450.5 69.5 C 455.5 76.5, 460.0 86.0, 463.5 96.5" stroke-width="0.85" opacity="0.60"/>
+    <!-- Angular cephalic shield plates (sharp geometric diamond frontal + parietals) -->
+    <g fill="none" stroke="#64748b" stroke-width="0.72" stroke-linecap="round" stroke-linejoin="round" opacity="0.48">
+      <!-- Pointed frontal shield -->
+      <path d="M 457.5 51.0 L 464.5 48.5 L 473.2 60.5 L 471.0 74.5 L 462.5 73.0 L 456.2 61.5 Z"/>
+      <!-- Swept parietal plates -->
+      <path d="M 471.0 74.5 L 481.5 84.0 L 483.2 95.5"/>
+      <path d="M 462.5 73.0 L 469.5 85.5 L 473.2 97.5"/>
+      <!-- Sleek snout internasal / rostral crease -->
+      <path d="M 450.2 38.5 L 457.5 51.0"/>
+      <path d="M 454.5 36.8 L 464.5 48.5"/>
+      <!-- Crisp upper-jaw mouth line -->
+      <path d="M 445.8 59.5 C 450.5 71.5, 456.0 84.0, 462.0 96.2" stroke-width="0.9" opacity="0.65"/>
     </g>
 
-    <!-- Subtle pale chin/labial rim highlight along the lower jaw curve -->
-    <path d="M 451.2 66.0 C 451.5 76.0, 455.5 87.5, 460.5 96.5"
-          fill="none" stroke="#cbd5e1" stroke-width="1.15" stroke-linecap="round" opacity="0.34"/>
+    <!-- Sharp chin/jawline rim light -->
+    <path d="M 446.8 62.5 C 448.5 74.0, 453.8 86.2, 460.2 96.5"
+          fill="none" stroke="#cbd5e1" stroke-width="1.1" stroke-linecap="round" opacity="0.38"/>
 
-    <!-- Sculpted nostril pit near snout -->
-    <ellipse cx="456.2" cy="45.8" rx="1.6" ry="0.95" transform="rotate(-32 456.2 45.8)" fill="#020617"/>
-    <path d="M 454.8 45.2 C 455.8 44.2, 457.2 44.5, 457.8 45.6" fill="none" stroke="#94a3b8" stroke-width="0.65" opacity="0.55"/>
+    <!-- Nostril slit near pointed snout -->
+    <ellipse cx="451.6" cy="39.8" rx="1.6" ry="0.85" transform="rotate(-38 451.6 39.8)" fill="#020617"/>
+    <path d="M 450.4 39.2 L 453.0 39.5" fill="none" stroke="#94a3b8" stroke-width="0.6" opacity="0.58"/>
 
-    <!-- Lifelike 3D serpent eye tucked beneath supraocular brow ridge -->
+    <!-- Sharp predatory serpent eye beneath angled supraocular brow ridge -->
     <g id="snake-eye">
-      <!-- Deep orbital socket shadow -->
-      <ellipse cx="471.8" cy="64.8" rx="6.6" ry="6.2" transform="rotate(-12 471.8 64.8)" fill="#020617"/>
-      <!-- Glossy ivory-silver iris -->
-      <ellipse cx="471.8" cy="64.8" rx="5.3" ry="4.9" transform="rotate(-12 471.8 64.8)" fill="url(#eye-grad)"/>
-      <!-- Subtle dark limbal ring -->
-      <ellipse cx="471.8" cy="64.8" rx="5.2" ry="4.8" transform="rotate(-12 471.8 64.8)" fill="none" stroke="#334155" stroke-width="0.65" opacity="0.65"/>
-      <!-- Sharp dark round-oval pupil (Elapidae have round pupils) -->
-      <circle cx="471.4" cy="64.6" r="2.25" fill="#050a0d"/>
-      <!-- Primary crisp corneal catchlight -->
-      <circle cx="470.0" cy="63.1" r="1.25" fill="#ffffff" opacity="0.96"/>
-      <!-- Secondary lower rim bounce glint -->
-      <circle cx="473.4" cy="66.6" r="0.65" fill="#ffffff" opacity="0.65"/>
-      <!-- Supraocular brow ridge overhang -->
-      <path d="M 466.0 61.5 C 469.5 58.2, 474.8 58.8, 477.6 62.6"
-            fill="none" stroke="#091116" stroke-width="1.65" stroke-linecap="round"/>
-      <path d="M 466.8 60.5 C 470.0 58.0, 474.5 58.5, 477.0 61.6"
-            fill="none" stroke="#94a3b8" stroke-width="0.6" stroke-linecap="round" opacity="0.55"/>
+      <!-- Angled orbital shadow -->
+      <ellipse cx="470.2" cy="61.2" rx="6.4" ry="5.5" transform="rotate(-22 470.2 61.2)" fill="#020617"/>
+      <!-- Bright ivory-silver iris -->
+      <ellipse cx="470.2" cy="61.2" rx="5.1" ry="4.2" transform="rotate(-22 470.2 61.2)" fill="url(#eye-grad)"/>
+      <!-- Sharp dark pupil -->
+      <ellipse cx="469.6" cy="61.1" rx="1.75" ry="2.55" transform="rotate(-18 469.6 61.1)" fill="#04080b"/>
+      <!-- Crisp specular catchlights -->
+      <circle cx="468.2" cy="59.6" r="1.2" fill="#ffffff" opacity="0.96"/>
+      <circle cx="471.6" cy="62.8" r="0.6" fill="#ffffff" opacity="0.68"/>
+      <!-- Sharp overhanging supraocular brow ridge (gives fierce angular expression) -->
+      <path d="M 462.8 59.5 L 469.5 55.2 L 477.5 58.6"
+            fill="none" stroke="#060c10" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 463.8 58.4 L 469.6 54.6 L 476.6 57.5"
+            fill="none" stroke="#94a3b8" stroke-width="0.7" stroke-linecap="round" opacity="0.65"/>
     </g>
   </g>
 </svg>

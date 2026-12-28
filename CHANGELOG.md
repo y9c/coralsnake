@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0]
+
+### Changed
+- Upgrade `polars` requirement to `>=2.0.0` (verified on Polars 2.2.0 with zero deprecation warnings).
+- Slim core runtime dependencies: replace `scipy` UPGMA clustering in `genegroup` with a self-contained vectorized NumPy implementation (~5.5x faster, partition-identical), replace required `xopen` with self-contained `utils.open_text` (opportunistically uses `xopen` if installed), and move `pyfamsa` to the optional `[group]` extra.
+- Redesign the Coralsnake logo as a sharp, detailed vector SVG (`docs/coralsnake_logo.svg`), polish `docs/coralsnake_overview.svg`, and upgrade `docs/` to a modern static editorial site with dark mode and client-side search.
+
+### Performance
+- **`coralsnake qc`**: pre-map BAM `reference_id` to integer group IDs, add single-op CIGAR fast path, stream GTF gene/exon rows directly, use in-batch memory mate pairing with transparent SQLite spillover, and skip SQLite entirely for `--unpaired` libraries (1.76x–2.45x faster and up to 92% lower peak RSS on real HPC datasets).
+- **`coralsnake liftover -d g2t`**: replace $O(N \times T)$ linear transcript scan with per-chromosome sorted interval indexing (~4x faster on 400-gene benchmark, larger gains at genome scale) and remove global `lru_cache` in `tbam2gbam`.
+- **`coralsnake liftover --table`**: replace quadratic loops with O(N) grouping and `ruranges` interval overlaps.
+- **`coralsnake metagene`**: reuse pre-indexed exon reference (`prepare_exon_index`) across chunked unweighted profiles and drop dead `.cut()` computation.
+- **`coralsnake logo`**: zero-copy `T -> U` lookup mapping, NumPy weight arrays, and prefix first-occurrence scan.
+- **`coralsnake effect` / `download` / `genemodel`**: O(1) codon lookup instead of full-CDS translation per site, read `.fai` headers instead of scanning multi-GB FASTAs, and batch `GeneModel.remove_genes` + direct Feature-sorted streaming GTF output.
+
+### Fixed
+- **`rnaseqc.py`**: fix NumPy duplicate-index `|=` update loss on `plus`/`minus`/`ribosomal` (restoring exact sense/rRNA rates on overlapping opposite-strand genes) and fix `KeyError` + strand orientation under `--stranded RF|FR`.
+- **`ref_export.py`**: emit missing semicolons between GTF attributes in `export_gtf` and key exons by `(gene_id, transcript_id)`.
+- **`table_liftover.py`**: honor strand in `genome_to_transcript` and guard out-of-bounds transcript coordinates in `transcript_to_genome`.
+- **`gbam2tbam.py` / `tbam2gbam.py`**: swap leading/trailing soft-clips on `-` strand deletions, treat CIGAR `P` as no-op, drop stale `MC` tags, and merge adjacent identical CIGAR ops across 0-bp introns.
+- **`io.py` / `map_to_local.py` / `overlap.py` / `plotting.py` / `cli.py`**: cast 4-column BED `Start`/`End` to `Int64`, fix row shift with leading null coordinates in `map_to_local`, fix horizontal concat duplicate `index` in multi-weight `overlap`, fix multi-series legend in `plotting`, add `min_samples=1` to `--smooth`, guard non-positive `--score-transform` logs, and align `logo` weights when mixing `-i` and `-m`.
+- **`gtf2tx.py` / `seqops.c` / `motif.py` / `coordinate.py` / `annot.py` / `genegroup.py`**: preserve highest transcript priority across rows, fix `>=100kb` transcript ranking, detect `.gff.gz`, add `malloc`/long-FASTA-header/lowercase-MD safety in `seqops.c`, handle empty/CRLF inputs across `motif`/`coordinate`/`annot`, and fix `vault_RNA_pseudogene` casing and `threads` forwarding in `genegroup`.
+
 ## [0.3.4]
 
 - Update existing MQ tags from the projected mate and drop stale mate quality when the mate cannot be resolved.

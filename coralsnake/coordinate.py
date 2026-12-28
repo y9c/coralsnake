@@ -56,14 +56,18 @@ def get_mapper(reference, mapper_type, cache=None):
 
     with open(reference_path, "r") as mapper_file:
         for line in mapper_file:
-            if line.startswith("#"):
+            if line.startswith("#") or not line.strip():
                 continue
-            cols = line.strip("\n").split("\t")
+            cols = line.rstrip("\r\n").split("\t")
             mapper = dict(zip(_ALIAS_NAMES, cols))
+            ucsc = mapper.get("ucsc", "")
+            ensembl = mapper.get("ensembl", "")
+            if not ucsc or not ensembl:
+                continue
             if mapper_type == "U2E":
-                chrom_mapper[mapper.get("ucsc", "")] = mapper.get("ensembl", "")
+                chrom_mapper[ucsc] = ensembl
             elif mapper_type == "E2U":
-                chrom_mapper[mapper.get("ensembl", "")] = mapper.get("ucsc", "")
+                chrom_mapper[ensembl] = ucsc
     return chrom_mapper
 
 
@@ -110,10 +114,15 @@ def run_coordinate(
                 "Both reference_mapping and buildin_mapping are provided, "
                 "reference_mapping will be used!"
             )
-        with open(reference_mapping) as mapper_file:
-            chrom_mapper = dict(
-                (line.strip("\n").split("\t")[:2] for line in mapper_file)
-            )
+        with xopen(reference_mapping, "rt") as mapper_file:
+            chrom_mapper = {}
+            for line in mapper_file:
+                s = line.rstrip("\r\n")
+                if not s or s.startswith("#"):
+                    continue
+                parts = s.split("\t")
+                if len(parts) >= 2:
+                    chrom_mapper[parts[0]] = parts[1]
     elif buildin_mapping:
         chrom_mapper = _builtin_mapper(buildin_mapping)
     else:
@@ -142,17 +151,23 @@ def run_coordinate(
         first = input_handle.readline()
         if not first:
             return  # empty input
-        if max(columns_index) > len(first.rstrip("\n").split(col_sep)) - 1:
+        first_clean = first.rstrip("\r\n")
+        if max(columns_index) > len(first_clean.split(col_sep)) - 1:
             raise ValueError(
-                f"Input file only has {len(first.rstrip().split(col_sep))} columns!"
+                f"Input file only has {len(first_clean.split(col_sep))} columns!"
             )
 
         if with_header:
-            header_line = first
-            if keep_original:
-                header_line = header_line.strip("\n") + col_sep + "RenamedChrom" + "\n"
+            header_line = (
+                first_clean + col_sep + "RenamedChrom\n"
+                if keep_original
+                else first_clean + "\n"
+            )
             output_handle.write(header_line)
         else:
-            parse_line(first.rstrip("\n").split(col_sep))
+            parse_line(first_clean.split(col_sep))
         for line in input_handle:
-            parse_line(line.strip("\n").split(col_sep))
+            s = line.rstrip("\r\n")
+            if not s:
+                continue
+            parse_line(s.split(col_sep))

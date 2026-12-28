@@ -32,9 +32,11 @@ def _fetch_window(window_cache, fasta, chrom, chrom_len, start, end):
         return seq[start - w_start : end - w_start]
     w_end = min(chrom_len, max(end, start + _WINDOW))
     seq = fasta.fetch(chrom, start, w_end)
+    actual_end = start + len(seq)
     if len(seq) < end - start:  # defensive: truncated fetch
         seq = seq + "N" * (end - start - len(seq))
-    window_cache[chrom] = (start, w_end, seq)
+        actual_end = end
+    window_cache[chrom] = (start, actual_end, seq)
     return seq[: end - start]
 
 
@@ -54,8 +56,8 @@ def get_motif(
     positions are padded with ``N``. ``window_cache`` (optional) enables the
     batched-fetch path used by :func:`run_motif`.
     """
-    if not str(pos).isdigit():
-        raise ValueError(f"Position {pos} is not a number!")
+    if not str(pos).isdigit() or int(pos) < 1:
+        raise ValueError(f"Position {pos} is not a positive 1-based integer!")
     if strand not in ["+", "-"]:
         raise ValueError(f"Strand {strand} is not + or -!")
 
@@ -128,7 +130,10 @@ def run_motif(
         chrom_len_mapper = dict(zip(fasta.references, fasta.lengths))
 
         # Read the first line to infer header / column layout.
-        first = input_handle.readline().rstrip("\n").split(col_sep)
+        first_raw = input_handle.readline()
+        if not first_raw:
+            return
+        first = first_raw.rstrip("\r\n").split(col_sep)
         if max(columns_index_mapper.values()) > len(first) - 1:
             raise ValueError(f"Input file only has {len(first)} columns!")
         if with_header:
@@ -143,7 +148,7 @@ def run_motif(
         for line in input_handle:
             if not line.strip():
                 continue
-            rows.append(line.rstrip("\n").split(col_sep))
+            rows.append(line.rstrip("\r\n").split(col_sep))
 
         by_chrom = {}
         for r, cols in enumerate(rows):

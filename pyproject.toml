@@ -1,6 +1,6 @@
 [project]
 name = "coralsnake"
-version = "0.3.4"
+version = "0.4.0"
 description = "Exon-aware RNA pipeline: splicing-aware liftover (tbam2gbam/gbam2tbam), metagene, annotation"
 authors = [{ name = "Chang Ye", email = "yech1990@gmail.com" }]
 requires-python = ">=3.12"
@@ -11,7 +11,7 @@ keywords = ["transcriptome", "exon", "liftover", "metagene", "genomics", "varian
 dependencies = [
   "ruranges>=0.0.14",
   "numpy>=1.26",
-  "polars>=1.30.0",
+  "polars>=2.0.0",
   "pysam>=0.22",
   "rich>=13.0.0",
   "rich-click>=1.8.3",

@@ -32,8 +32,8 @@ def parse_annot_file(tx_file, cache):
 
     exons_by_chrom_strand = {}
     info = {}
-    with open(tx_file, "r") as f:
-        names = f.readline().strip("\n").split("\t")
+    with xopen(tx_file, "rt") as f:
+        names = f.readline().rstrip("\r\n").split("\t")
         chrom_idx = names.index("chrom")
         strand_idx = names.index("strand")
         spans_idx = names.index("spans")
@@ -42,10 +42,15 @@ def parse_annot_file(tx_file, cache):
 
         rid = 0
         for line in f:
-            record = line.strip("\n").split("\t")
+            raw = line.rstrip("\r\n")
+            if not raw:
+                continue
+            record = raw.split("\t")
             chromosome = record[chrom_idx]
             strand = record[strand_idx]
             exon_positions = record[spans_idx]
+            if not exon_positions:
+                continue
             gene_id = record[gene_idx]
             transcript_id = record[transcript_idx]
             exon_shift = 0
@@ -84,9 +89,11 @@ def _read_sites(fi, cols, skip_header):
     strands = []
     lines = []
     if skip_header:
-        next(fi)
+        next(fi, None)
     for raw in fi:
-        line = raw.strip("\n")
+        line = raw.rstrip("\r\n")
+        if not line:
+            continue
         records = line.split("\t")
         try:
             chrom = records[cols[0]]

@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from contextlib import closing
 from itertools import islice
 from collections import defaultdict
 from pathlib import Path
@@ -945,23 +944,63 @@ def run_rnaseqc(
             end2_antisense = int((sense_ok & ~rec_first & ~sense).sum())
 
         # ---- fragment sizes & 3' bias (from GTF exons + reads) ----------------
-        if db is not None:
-            db.executemany(
-                "INSERT INTO candidates VALUES (?,?,?)",
-                _fragment_candidates(
-                    n_reads,
-                    b_read,
-                    fc_blk,
-                    fc_ex,
-                    ex_f,
-                    rec_paired,
-                    rec_hq,
-                    rec_qname,
-                    rec_tlen,
-                    per_read_total,
-                    fragment_samples,
-                ),
+        if need_frags:
+            cands = _fragment_candidates(
+                n_reads,
+                b_read,
+                fc_blk,
+                fc_ex,
+                ex_f,
+                rec_paired,
+                rec_hq,
+                rec_qname,
+                rec_tlen,
+                per_read_total,
+                fragment_samples,
             )
+            if spill_db[0] is not None:
+                spill_db[0].executemany("INSERT INTO candidates VALUES (?,?,?)", cands)
+            else:
+                for qname, exon_id, sz in cands:
+                    key = (qname, exon_id)
+                    state = pending_frags.get(key)
+                    if state is None:
+                        pending_frags[key] = sz
+                    elif state >= 0:
+                        # Seen exactly twice so far -> tentatively paired
+                        matched_frags[key] = sz
+                        pending_frags[key] = -1
+                    else:
+                        # Seen >=3 times -> disqualify (matches HAVING count(*)=2)
+                        matched_frags.pop(key, None)
+                if len(pending_frags) > 65536 or len(matched_frags) > 262144:
+                    # Spill to temporary on-disk SQLite to keep RSS bounded
+                    db_conn = sqlite3.connect("")
+                    db_conn.execute("PRAGMA synchronous=OFF")
+                    db_conn.execute("PRAGMA journal_mode=OFF")
+                    db_conn.execute(
+                        "CREATE TABLE candidates(name TEXT, exon TEXT, size INTEGER)"
+                    )
+                    rows_to_spill = []
+                    for (qn, ex), st in pending_frags.items():
+                        if st >= 0:
+                            rows_to_spill.append((qn, ex, st))
+                        else:
+                            msz = matched_frags.get((qn, ex))
+                            if msz is not None:
+                                rows_to_spill.append((qn, ex, msz))
+                                rows_to_spill.append((qn, ex, msz))
+                            else:
+                                # Already seen >=3 times -> write 3 sentinels so count(*)!=2
+                                rows_to_spill.append((qn, ex, 0))
+                                rows_to_spill.append((qn, ex, 0))
+                                rows_to_spill.append((qn, ex, 0))
+                    db_conn.executemany(
+                        "INSERT INTO candidates VALUES (?,?,?)", rows_to_spill
+                    )
+                    pending_frags.clear()
+                    matched_frags.clear()
+                    spill_db[0] = db_conn
         totals_by_read["non_globin_dup"] += non_globin_dup
         totals_by_read["non_globin"] += non_globin
         totals_by_read["exonic_ct"] += exonic_ct
@@ -1006,35 +1045,35 @@ def run_rnaseqc(
             bias_window,
         )
 
-    # Temporary on-disk grouping keeps distant mates together without holding the BAM.
-    # Single-end / zero-sample runs skip SQLite entirely.
+    # Fast in-memory mate pairing for local pairs; spills transparently to
+    # temporary on-disk SQLite only when pending/matched sets exceed bounds.
     need_frags = (not unpaired) and fragment_samples > 0
-    if need_frags:
-        with bam_handle, closing(sqlite3.connect("")) as db:
-            db.execute("PRAGMA synchronous=OFF")
-            db.execute("PRAGMA journal_mode=OFF")
-            db.execute("CREATE TABLE candidates(name TEXT, exon TEXT, size INTEGER)")
-            while True:
-                before = c["total"]
-                consume_batch(db)
-                if c["total"] - before < _BATCH:
-                    break
-            frag_sizes = [
-                row[0]
-                for row in db.execute(
-                    "SELECT size, MIN(rowid) FROM candidates GROUP BY name, exon "
-                    "HAVING count(*)=2 ORDER BY size LIMIT ?",
-                    (max(0, fragment_samples),),
-                )
-            ]
-    else:
+    pending_frags: dict[tuple[str, str], int] = {}
+    matched_frags: dict[tuple[str, str], int] = {}
+    spill_db: list[sqlite3.Connection | None] = [None]
+    try:
         with bam_handle:
             while True:
                 before = c["total"]
                 consume_batch(None)
                 if c["total"] - before < _BATCH:
                     break
-        frag_sizes = []
+        if not need_frags:
+            frag_sizes = []
+        elif spill_db[0] is not None:
+            frag_sizes = [
+                row[0]
+                for row in spill_db[0].execute(
+                    "SELECT size, MIN(rowid) FROM candidates GROUP BY name, exon "
+                    "HAVING count(*)=2 ORDER BY size LIMIT ?",
+                    (max(0, fragment_samples),),
+                )
+            ]
+        else:
+            frag_sizes = sorted(matched_frags.values())[: max(0, fragment_samples)]
+    finally:
+        if spill_db[0] is not None:
+            spill_db[0].close()
     biases = []
     for i, diff in windows.items():
         if (

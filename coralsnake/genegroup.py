@@ -305,7 +305,7 @@ def group_genes(
                 # --- Step 1: Prioritize matching specific pseudogene patterns ---
                 # Vault RNA pseudogene (e.g., "VTRNA3-1P")
                 if gene_name.startswith("VTRNA") and "P" in gene_name:
-                    transcript.transcript_biotype = "Vault_RNA_pseudogene"
+                    transcript.transcript_biotype = "vault_RNA_pseudogene"
 
                 # 7SL pseudogene (e.g., "RN7SL521P")
                 elif gene_name.startswith("RN7SL") and gene_name.endswith("P"):
@@ -552,7 +552,7 @@ def group_genes(
             if len(tx_list) < 2:
                 cluster_ids = np.arange(1, len(tx_list) + 1, dtype=int)
             else:
-                msa = run_msa(names, seqs)
+                msa = run_msa(names, seqs, threads)
                 aligned_array = msa_to_array(msa)
                 cluster_ids = cluster_sequences(aligned_array, cluster_threshold)
             # loop the cluster ids and redo the msa for each sub-group
