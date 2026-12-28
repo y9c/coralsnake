@@ -381,8 +381,4 @@ The core is built on the vectorized `polars` + `ruranges` stack, using Rust-back
 
 ---
 
-> **Mapping is out of scope.** Nucleotide-conversion (two-color / three-color)
-> mapping is not part of coralsnake any more: it lives in the dedicated
-> [`prismalign`](https://github.com/y9c/prismalign) package (pluggable backends:
-> bwamem, minimap2/mappy, pure-Python), on top of the lightweight
-> [`bwamem`](https://github.com/y9c/bwamem) BWA-MEM binding.
+[PrismAlign](https://github.com/y9c/prismalign) maps conversion reads. [LITMUS](https://github.com/y9c/litmus) uses CoralSnake to project transcript alignments onto genomic coordinates and summarize site contexts. Explore the [CAM-seq site report](https://yech.xyz/litmus/cam.html#sites) for motif enrichment and metagene profiles.
