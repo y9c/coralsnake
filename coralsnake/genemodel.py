@@ -326,8 +326,18 @@ class GeneModel:
         return seqname
 
     def _load(self) -> None:
+        self._all_rows = list(self._parse_rows())
+        self._group()
+
+    @classmethod
+    def stream_rows(cls, path: str) -> Iterator[Feature]:
+        """Parse annotations in file order without building a gene tree."""
+        parser = cls(is_gff=detect_gff(path))
+        parser.path = path
+        yield from parser._parse_rows()
+
+    def _parse_rows(self) -> Iterator[Feature]:
         parse_annot = parse_gff_annot if self.is_gff else parse_gtf_annot
-        rows: list[Feature] = []
         for lineno, line in self._iter_file_lines():
             if line.startswith("#"):
                 stripped = line.strip()
@@ -369,9 +379,7 @@ class GeneModel:
                 frame=fields[7],
                 attributes=parse_annot(fields[8]),
             )
-            rows.append(row)
-        self._all_rows = rows
-        self._group()
+            yield row
 
     def _group(self) -> None:
         self.genes.clear()

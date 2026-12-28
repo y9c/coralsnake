@@ -8,7 +8,7 @@
 # already ships:
 #
 #   * coralsnake.genemodel.GeneModel      -> parse the GTF into genes + exons
-#   * coralsnake.utils.interval_groups + ruranges.numpy.overlaps
+#   * ruranges.numpy.overlaps
 #                                         -> vectorized per-read interval overlap
 #   * pysam.AlignmentFile                 -> stream the BAM
 #   * xopen                               -> gzip / stdin-stdout aware text output
@@ -32,6 +32,9 @@
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
+from itertools import islice
 from collections import defaultdict
 from pathlib import Path
 
@@ -40,7 +43,7 @@ import pysam
 from ruranges.numpy import overlaps
 
 from .genemodel import GeneModel
-from .utils import get_logger, interval_groups
+from .utils import get_logger
 
 LOGGER = get_logger(__name__)
 
@@ -116,10 +119,8 @@ def _build_features(gtf: str, stranded: bool):
 
     Intervals are 0-based half-open; ``label`` is the ruranges group label.
     """
-    model = GeneModel(gtf)
 
-    e_start, e_end, e_label, e_strand, e_gene, e_name, e_xid, e_ribo = (
-        [],
+    e_start, e_end, e_label, e_strand, e_gene, e_xid, e_ribo = (
         [],
         [],
         [],
@@ -136,7 +137,7 @@ def _build_features(gtf: str, stranded: bool):
     gene_strand: dict[str, str] = {}
     gene_seqname: dict[str, str] = {}
 
-    for row in model.iter_rows():
+    for row in GeneModel.stream_rows(gtf):
         gid = row.attributes.get("gene_id")
         if gid is None:
             continue
@@ -166,7 +167,6 @@ def _build_features(gtf: str, stranded: bool):
             e_strand.append(row.strand)
             e_label.append(_block_label(row.seqname, row.strand, stranded))
             e_gene.append(gid)
-            e_name.append(r_name)
             e_xid.append(row.attributes.get("exon_id") or f"{gid}_{len(e_xid)}")
             e_ribo.append(ribo)
 
@@ -206,18 +206,13 @@ def _build_features(gtf: str, stranded: bool):
     def asarr(x, dtype):
         return np.asarray(x, dtype=dtype) if len(x) else np.empty(0, dtype=dtype)
 
-    # per-gene exon spans (genomic order) + each exon's rank within its gene
+    # Compute transcript offsets once in strand order.
     gene_idx_lists = defaultdict(list)
     for i, gid in enumerate(e_gene):
         gene_idx_lists[gid].append(i)
-    exon_rank = np.zeros(len(e_gene), dtype=np.int64)
     exon_tx = np.zeros(len(e_gene), dtype=np.int64)  # 5'->3' transcript offset
-    gene_exons: dict[str, list[tuple[int, int]]] = {}
     for gid, idxs in gene_idx_lists.items():
         idxs = sorted(idxs, key=lambda i: (e_start[i], e_end[i]))
-        for rank, i in enumerate(idxs):
-            exon_rank[i] = rank
-        gene_exons[gid] = [(int(e_start[i]), int(e_end[i])) for i in idxs]
         if gene_strand.get(gid) == "-":
             running = 0
             for i in reversed(idxs):
@@ -236,10 +231,8 @@ def _build_features(gtf: str, stranded: bool):
             "label": asarr(e_label, object),
             "strand": asarr(e_strand, object),
             "gene": np.asarray(e_gene, dtype=object),
-            "gene_name": np.asarray(e_name, dtype=object),
             "exon_id": np.asarray(e_xid, dtype=object),
             "ribosomal": asarr(e_ribo, bool),
-            "rank": exon_rank,
             "tx_offset": exon_tx,
         },
         "gene": {
@@ -248,11 +241,10 @@ def _build_features(gtf: str, stranded: bool):
             "label": asarr(g_label, object),
             "strand": asarr(g_strand, object),
             "gene": np.asarray(g_gene, dtype=object),
-            "gene_name": np.asarray(g_name, dtype=object),
             "ribosomal": asarr(g_ribo, bool),
         },
     }
-    return arrays, gene_info, gene_exons
+    return arrays, gene_info
 
 
 def _cigar_blocks(read: pysam.AlignedSegment):
@@ -305,7 +297,10 @@ def _stats(values):
     return avg, med, std, mad, p25, p75
 
 
-def _fragment_sizes(
+_BATCH = 32768
+
+
+def _fragment_candidates(
     n_reads,
     b_read,
     fc_blk,
@@ -322,56 +317,34 @@ def _fragment_sizes(
     align fully within a single common exon.
 
     Some tools use a ``--bed`` of non-overlapping exons here; coralsnake uses the
-    GTF exons serve the same purpose.  Returns a sorted list of sizes.
+    GTF exons serve the same purpose.  Return candidates for cross-batch pairing.
     """
     if not n_reads or not len(fc_blk) or limit <= 0:
         return []
-    import polars as pl
-
-    fc_read = b_read[fc_blk]
-    df = pl.DataFrame(
-        {
-            "read": fc_read,
-            "exon": ex_f["exon_id"][fc_ex],
-            "block": fc_blk,
-        }
-    )
-    grp = df.group_by("read").agg(
-        n_exon=pl.col("exon").n_unique(),
-        n_fc_block=pl.col("block").n_unique(),
-    )
-    tot = pl.DataFrame({"read": np.arange(n_reads), "total": per_read_total})
-    single = (
-        grp.join(tot, on="read")
-        .filter((pl.col("n_exon") == 1) & (pl.col("n_fc_block") == pl.col("total")))
-        .join(df, on="read")
-        .unique(subset=["read"])
-    )
-    ok = pl.DataFrame(
-        {
-            "read": np.arange(n_reads),
-            "paired": rec_paired,
-            "hq": rec_hq,
-            "qname": rec_qname,
-            "tlen": rec_tlen,
-        }
-    )
-    cand = (
-        single.join(ok, on="read")
-        .filter(pl.col("paired") & pl.col("hq"))
-        .select(["qname", "exon", "tlen"])
-    )
-    # a fragment is sampled only when both mates of the pair share an exon
-    frag = (
-        cand.group_by(["qname", "exon"])
-        .agg(n=pl.len(), tlen=pl.col("tlen").first())
-        .filter(pl.col("n") == 2)
-    )
-    sizes = sorted(int(v) for v in frag["tlen"].to_list())
-    return sizes[:limit]
+    # Multiple transcript records can describe the same exon and block.
+    reads = b_read[fc_blk]
+    keep = rec_hq[reads] & rec_paired[reads]
+    if not keep.any():
+        return []
+    blocks = fc_blk[keep]
+    exon = ex_f["exon_id"][fc_ex[keep]]
+    order = np.argsort(blocks, kind="stable")
+    blocks, exon = blocks[order], exon[order]
+    reads = b_read[blocks]
+    first = np.r_[True, np.diff(blocks) != 0]
+    covered = np.bincount(reads[first], minlength=n_reads) == per_read_total
+    # Blocks are numbered in read order. Any exon change disqualifies that read.
+    changes = (reads[1:] == reads[:-1]) & (exon[1:] != exon[:-1])
+    covered[reads[1:][changes]] = False
+    idx = np.flatnonzero(np.r_[True, np.diff(reads) != 0])
+    idx = idx[covered[reads[idx]]]
+    ids = reads[idx]
+    if not len(ids):
+        return []
+    return zip(rec_qname[ids].tolist(), exon[idx].tolist(), rec_tlen[ids].tolist())
 
 
-def _three_prime_bias(
+def _accumulate_windows(
     b_start,
     b_end,
     b_read,
@@ -380,79 +353,39 @@ def _three_prime_bias(
     ex_f,
     rec_hq,
     do_exon,
-    gene_exons,
-    gene_info,
-    unique_gene_count,
+    windows,
+    lengths,
+    codes,
     offset,
     window,
-    gene_min_len,
-    det_threshold,
 ):
-    """Per-gene 3' bias = cov3 / (cov3 + cov5), from GTF exons + read coverage.
-
-    For each eligible gene (exon-total length >= gene_min_len and >= det_threshold
-    unique reads), the spliced-transcript per-base coverage is accumulated from
-    the fully-covered exon blocks of high-quality unambiguous reads, then the
-    median coverage of a ``window``-bp 5' and 3' window (each offset by
-    ``offset`` bp into the gene) is compared.  Returns a list of biases.
-    """
-    eligible = {
-        g
-        for g in gene_exons
-        if gene_info.get(g, (0, 0))[1] >= gene_min_len
-        and unique_gene_count.get(g, 0) >= det_threshold
-    }
-    if not eligible or not len(fc_blk):
-        return []
-
-    # Vectorized transcript-position mapping for every fully-covered exon block.
-    # keep = high-quality + unambiguous + gene eligible.
-    fc_read = b_read[fc_blk]
-    ex_idx = fc_ex
-    keep = rec_hq[fc_read] & do_exon[fc_read]
-    gene_ids = ex_f["gene"][ex_idx]
-    gene_code = {g: i for i, g in enumerate(eligible)}
-    code = np.fromiter(
-        (gene_code.get(g, -1) for g in gene_ids), dtype=np.int64, count=len(gene_ids)
-    )
-    keep &= code >= 0
-
+    """Accumulate coverage differences only inside the two bias windows."""
+    if not len(fc_blk):
+        return
+    reads = b_read[fc_blk]
+    keep = rec_hq[reads] & do_exon[reads]
+    ex_idx = fc_ex[keep]
+    fc_blk = fc_blk[keep]
+    ids = codes[ex_idx]
+    size = lengths[ids]
     pos = ex_f["tx_offset"][ex_idx] + np.where(
         ex_f["strand"][ex_idx] == "+",
         b_start[fc_blk] - ex_f["start"][ex_idx],
         ex_f["end"][ex_idx] - b_end[fc_blk],
     )
     blen = b_end[fc_blk] - b_start[fc_blk]
-    codes = code[keep]
-    pos = pos[keep]
-    blen = blen[keep]
 
-    # per-gene per-transcript-position coverage via a difference array:
-    #   diff[pos] += 1 ; diff[pos+len] -= 1 ; coverage = cumsum(diff)
-    elig_list = list(eligible)
-    gene_len = [int(gene_info[g][1]) for g in elig_list]
-    biases = []
-    for gc in np.unique(codes):
-        m = codes == gc
-        p = pos[m]
-        bl = blen[m]
-        length = gene_len[gc]
-        diff = np.zeros(length + 1, dtype=np.int64)
-        np.add.at(diff, p, 1)
-        np.add.at(diff, np.minimum(p + bl, length), -1)
-        cov = np.cumsum(diff)[:length]
-        # both the 5' window [offset, offset+window) and the 3' window
-        # [length-offset-window, length-offset) must lie inside cov; a shorter
-        # gene (or window > offset) would otherwise make the 3' slice start
-        # negative and silently wrap to the end of the array.
-        if length < offset + window:
-            continue
-        cov5 = float(np.median(cov[offset : offset + window]))
-        cov3 = float(np.median(cov[length - offset - window : length - offset]))
-        if cov5 + cov3 <= 0:
-            continue
-        biases.append(cov3 / (cov5 + cov3))
-    return biases
+    for side, start in enumerate((offset, size - offset - window)):
+        left = np.maximum(pos - start, 0)
+        right = np.minimum(pos + blen - start, window)
+        idx = np.flatnonzero((left < right) & (size >= window + offset))
+        idx = idx[np.argsort(ids[idx])]
+        genes, starts = np.unique(ids[idx], return_index=True)
+        for gene, lo, hi in zip(genes, starts, [*starts[1:], len(idx)]):
+            hits = idx[lo:hi]
+            diff = windows[gene][side]
+            np.add.at(diff, left[hits], 1)
+            np.add.at(diff, right[hits], -1)
 
 
 # ---------------------------------------------------------------------------
@@ -518,7 +451,7 @@ def run_rnaseqc(
             raise ValueError("--stranded must be in {'RF','RF','rf','fr'}")
     use_strand = stranded is not None
 
-    arrays, gene_info, gene_exons = _build_features(gtf, stranded=use_strand)
+    arrays, gene_info = _build_features(gtf, stranded=use_strand)
     ex_f, g_f = arrays["exon"], arrays["gene"]
 
     mode = "rb" if bam.lower().endswith((".bam", ".cram")) else "r"
@@ -567,341 +500,347 @@ def run_rnaseqc(
         )
     }
 
-    # per-read records for the deferred annotation classification
-    rec_aligned: list[int] = []  # aligned bases (M/=,X)
-    rec_hq: list[bool] = []
-    rec_dup: list[bool] = []
-    rec_first: list[bool] = []
-    rec_reverse: list[bool] = []
-    rec_paired: list[bool] = []
-    rec_qname: list[str] = []  # for fragment-size pairing
-    rec_tlen: list[int] = []  # abs(insert size / TLEN)
-    rec_pos_end: list[int] = []  # alignment end (0-based half-open)
-    rec_mate_reverse: list[bool] = []
-    rec_mate_pos: list[int] = []
-    b_start: list[int] = []
-    b_end: list[int] = []
-    b_read: list[int] = []
-    b_label: list[str] = []
-
-    read_length = 0
-
-    for read in bam_handle:
-        flag = read.flag
-        c["total"] += 1
-
-        if flag & SECONDARY:
-            c["secondary"] += 1
-        if flag & SUPPLEMENTARY:
-            c["supplementary"] += 1
-        elif flag & QCFAIL:
-            c["qcfail"] += 1
-        elif read.mapping_quality < mapping_quality:
-            c["low_mapq"] += 1
-
-        if flag & (SECONDARY | QCFAIL | SUPPLEMENTARY):
-            continue  # not in "Unique Mapping, Vendor QC Passed Reads"
-
-        c["unique_pass"] += 1
-        if not (flag & PAIRED):
-            c["unpaired_reads"] += 1
-        if flag & UNMAPPED:
-            continue
-
-        c["mapped"] += 1
-        if flag & DUPLICATE:
-            c["mapped_dup"] += 1
-        else:
-            c["mapped_unique"] += 1
-
-        blocks = _cigar_blocks(read)
-        aligned = sum(e - s for s, e in blocks)
-        read_length = max(read_length, aligned)
-        nm = read.get_tag("NM") if read.has_tag("NM") else 0
-
-        if flag & PAIRED and not (flag & MATE_UNMAPPED):
-            if flag & FIRST_IN_PAIR:
-                c["total_pairs"] += 1
-                c["end1_mapped"] += 1
-                c["end1_mism"] += nm
-                c["end1_bases"] += aligned
-                c["dup_pairs"] += 1 if flag & DUPLICATE else 0
-                if not (flag & DUPLICATE):
-                    c["unique_frags"] += 1
-            else:
-                c["end2_mapped"] += 1
-                c["end2_mism"] += nm
-                c["end2_bases"] += aligned
-        c["total_bases"] += aligned
-        c["mismatched_bases"] += nm
-
-        high_q = (
-            nm <= base_mismatch
-            and (unpaired or bool(flag & PROPER_PAIR))
-            and read.mapping_quality >= mapping_quality
-        )
-        c["high_q" if high_q else "low_q"] += 1
-        c["reads_used"] += 1
-        c["alignment_blocks"] += len(blocks)
-
-        if not blocks or read.reference_name not in gtf_refs:
-            continue
-
-        ridx = len(rec_aligned)
-        rec_aligned.append(aligned)
-        rec_hq.append(high_q)
-        rec_dup.append(bool(flag & DUPLICATE))
-        rec_first.append(bool(flag & FIRST_IN_PAIR) or unpaired)
-        rec_reverse.append(bool(flag & REVERSE))
-        rec_paired.append(bool(flag & PAIRED))
-        rec_qname.append(read.query_name)
-        rec_tlen.append(abs(read.template_length) if flag & PAIRED else 0)
-        rec_pos_end.append(read.reference_end)
-        rec_mate_reverse.append(bool(flag & MATE_REVERSE))
-        rec_mate_pos.append(read.next_reference_start if flag & PAIRED else -1)
-        b_read.extend([ridx] * len(blocks))
-        rstrand = "-" if flag & REVERSE else "+"
-        b_label.extend(
-            _block_label(read.reference_name, rstrand, use_strand) for _ in blocks
-        )
-        b_start.extend(s for s, _ in blocks)
-        b_end.extend(e for _, e in blocks)
-
-    bam_handle.close()
-
-    n_reads = len(rec_aligned)
-    if len(b_start):
-        b_start = np.asarray(b_start, dtype=np.int64)
-        b_end = np.asarray(b_end, dtype=np.int64)
-        b_read = np.asarray(b_read, dtype=np.int64)
-        b_label = np.asarray(b_label, dtype=object)
-        b_len = b_end - b_start
-
-    rec_hq = np.asarray(rec_hq, dtype=bool)
-    rec_dup = np.asarray(rec_dup, dtype=bool)
-    rec_first = np.asarray(rec_first, dtype=bool)
-    rec_reverse = np.asarray(rec_reverse, dtype=bool)
-    rec_paired = np.asarray(rec_paired, dtype=bool)
-    rec_aligned = np.asarray(rec_aligned, dtype=np.int64)
-    rec_qname = np.asarray(rec_qname, dtype=object)
-    rec_tlen = np.asarray(rec_tlen, dtype=np.int64)
-    rec_pos_end = np.asarray(rec_pos_end, dtype=np.int64)
-    rec_mate_reverse = np.asarray(rec_mate_reverse, dtype=bool)
-    rec_mate_pos = np.asarray(rec_mate_pos, dtype=np.int64)
-
-    # ---- annotation classification (vectorized) ---------------------------
-    exonic_any = np.zeros(n_reads, dtype=bool)  # any exon overlap
-    intragenic = np.zeros(n_reads, dtype=bool)  # any gene-body overlap
-    plus = np.zeros(n_reads, dtype=bool)
-    minus = np.zeros(n_reads, dtype=bool)
-    ribosomal = np.zeros(n_reads, dtype=bool)
-
     gene_count: dict[str, int] = defaultdict(int)
     unique_gene_count: dict[str, int] = defaultdict(int)
     exon_count: dict[str, float] = defaultdict(float)
-    do_exon = np.zeros(n_reads, dtype=bool)
-    non_globin = non_globin_dup = 0
 
-    # fully-covered (exon, block) pairs, lifted to function scope so the 3'
-    # bias and fragment-size metrics can reuse them after classification
-    fc_ex = np.empty(0, dtype=np.int64)
-    fc_blk = np.empty(0, dtype=np.int64)
+    genes, codes = np.unique(ex_f["gene"], return_inverse=True)
+    codes = codes.ravel()
+    lengths = np.array([gene_info.get(g, (None, 0))[1] for g in genes], dtype=np.int64)
+    windows = defaultdict(lambda: np.zeros((2, bias_window + 1), dtype=np.int64))
+    totals_by_read = defaultdict(int)
+    read_length = 0
+    globin = np.array([gene_info.get(g, (g,))[0] in BLACKLISTED_GLOBINS for g in genes])
+    groups = {label: i for i, label in enumerate(gtf_refs)}
+    for features in (ex_f, g_f):
+        features["group"] = np.array(
+            [groups[x] for x in features["label"]], dtype=np.uint32
+        )
 
-    per_read_total = np.bincount(b_read, minlength=n_reads)
+    def consume_batch(db):
+        nonlocal read_length
+        # per-read records for the deferred annotation classification
+        rec_aligned: list[int] = []  # aligned bases (M/=,X)
+        rec_hq: list[bool] = []
+        rec_dup: list[bool] = []
+        rec_first: list[bool] = []
+        rec_reverse: list[bool] = []
+        rec_paired: list[bool] = []
+        rec_qname: list[str] = []  # for fragment-size pairing
+        rec_tlen: list[int] = []  # abs(insert size / TLEN)
+        b_start: list[int] = []
+        b_end: list[int] = []
+        b_read: list[int] = []
+        b_label: list[str] = []
 
-    if n_reads and len(b_start):
+        for read in islice(bam_handle, _BATCH):
+            flag = read.flag
+            c["total"] += 1
 
-        def _overlap(feats):
-            eg, bg = interval_groups(feats["label"], b_label)
-            if not len(eg):
-                return np.empty(0, np.int64), np.empty(0, np.int64)
-            return overlaps(
-                starts=feats["start"],
-                ends=feats["end"],
-                starts2=b_start,
-                ends2=b_end,
-                groups=eg.astype(np.uint32),
-                groups2=bg.astype(np.uint32),
-            )
+            if flag & SECONDARY:
+                c["secondary"] += 1
+            if flag & SUPPLEMENTARY:
+                c["supplementary"] += 1
+            elif flag & QCFAIL:
+                c["qcfail"] += 1
+            elif read.mapping_quality < mapping_quality:
+                c["low_mapq"] += 1
 
-        # exon overlaps
-        if len(ex_f["start"]):
-            ex_idx, blk = _overlap(ex_f)
-            if len(ex_idx):
-                hit = b_read[blk]
-                exonic_any[hit] = True
-                plus[hit] |= ex_f["strand"][ex_idx] == "+"
-                minus[hit] |= ex_f["strand"][ex_idx] == "-"
-                ribosomal[hit] |= ex_f["ribosomal"][ex_idx]
+            if flag & (SECONDARY | QCFAIL | SUPPLEMENTARY):
+                continue  # not in "Unique Mapping, Vendor QC Passed Reads"
 
-                # a block is fully exonic when an exon covers it entirely
-                fc = (ex_f["start"][ex_idx] <= b_start[blk]) & (
-                    ex_f["end"][ex_idx] >= b_end[blk]
-                )
-                if fc.any():
-                    fc_ex = ex_idx[fc]
-                    fc_blk = blk[fc]
-                    fc_read = b_read[fc_blk]
-                    fc_gene = ex_f["gene"][fc_ex]
+            c["unique_pass"] += 1
+            if not (flag & PAIRED):
+                c["unpaired_reads"] += 1
+            if flag & UNMAPPED:
+                continue
 
-                    import polars as pl
-
-                    fc_df = pl.DataFrame(
-                        {
-                            "read": fc_read,
-                            "block": fc_blk,
-                            "gene": fc_gene,
-                            "exon": fc_ex,
-                        }
-                    )
-                    # unambiguous = a gene whose exons fully cover EVERY block
-                    unamb = (
-                        fc_df.group_by(["read", "gene"])
-                        .agg(n_fc=pl.col("block").n_unique())
-                        .join(
-                            pl.DataFrame(
-                                {
-                                    "read": np.arange(n_reads),
-                                    "total": per_read_total,
-                                }
-                            ),
-                            on="read",
-                        )
-                        .filter(pl.col("n_fc") == pl.col("total"))
-                    )
-                    do_exon_reads = unamb["read"].unique().to_numpy()
-                    do_exon[do_exon_reads] = True
-
-                    # gene counts --- high-quality reads only
-                    hq = pl.DataFrame(
-                        {
-                            "read": np.arange(n_reads),
-                            "hq": rec_hq,
-                            "dup": rec_dup,
-                        }
-                    )
-                    unamb_hq = unamb.join(hq, on="read").filter(pl.col("hq"))
-                    for g, cnt in unamb_hq.group_by("gene").len().iter_rows():
-                        gene_count[g] += cnt
-                    for g, cnt in (
-                        unamb_hq.filter(~pl.col("dup"))
-                        .group_by("gene")
-                        .len()
-                        .iter_rows()
-                    ):
-                        unique_gene_count[g] += cnt
-
-                    # non-globin --- vectorized, high-quality unambiguous reads
-                    hq_unamb = unamb_hq.select("read")
-                    hq_unamb_set = set(hq_unamb["read"].to_list())
-                    if hq_unamb.height:
-                        gn = np.array(
-                            [
-                                gene_info.get(g, (g,))[0]
-                                for g in unamb_hq["gene"].to_list()
-                            ],
-                            dtype=object,
-                        )
-                        per_read_globin = (
-                            pl.DataFrame(
-                                {
-                                    "read": unamb_hq["read"],
-                                    "globin": np.array(
-                                        [x in BLACKLISTED_GLOBINS for x in gn]
-                                    ),
-                                }
-                            )
-                            .group_by("read")
-                            .agg(any_globin=pl.col("globin").any())
-                        )
-                        nong = per_read_globin.filter(~pl.col("any_globin"))
-                        non_globin = nong.height
-                        non_globin_dup = int(
-                            nong.join(
-                                pl.DataFrame(
-                                    {"read": np.arange(n_reads), "dup": rec_dup}
-                                ),
-                                on="read",
-                            )
-                            .filter(pl.col("dup"))
-                            .height
-                        )
-
-                    dose = fc_df.filter(pl.col("read").is_in(hq_unamb_set))
-                    blk_arr = dose["block"].to_numpy()
-                    dose = dose.with_columns(
-                        alen=pl.Series(rec_aligned[dose["read"].to_numpy()])
-                    ).with_columns(d=pl.Series(b_len[blk_arr]) / pl.col("alen"))
-                    for ex, d in (
-                        dose.group_by("exon").agg(pl.col("d").sum()).iter_rows()
-                    ):
-                        exon_count[ex_f["exon_id"][ex]] += d
-
-        # gene-body overlaps (intragenic) + rRNA
-        if len(g_f["start"]):
-            gi, blk2 = _overlap(g_f)
-            if len(gi):
-                hit2 = b_read[blk2]
-                intragenic[hit2] = True
-                plus[hit2] |= g_f["strand"][gi] == "+"
-                minus[hit2] |= g_f["strand"][gi] == "-"
-                ribosomal[hit2] |= g_f["ribosomal"][gi]
-
-    # ---- classification counts -------------------------------------------
-    exonic_ct = int(do_exon.sum())
-    intronic_ct = int((~exonic_any & intragenic).sum())
-    intergenic_ct = int((~exonic_any & ~intragenic).sum())
-    ambiguous_ct = int((exonic_any & ~do_exon).sum())
-    intragenic_ct = exonic_ct + intronic_ct
-
-    end1_sense = end1_antisense = end2_sense = end2_antisense = 0
-    if n_reads:
-        sense_ok = (plus ^ minus) & (rec_paired | True)
-        for i in np.nonzero(sense_ok)[0]:
-            sense = (rec_reverse[i] and minus[i]) or ((not rec_reverse[i]) and plus[i])
-            if rec_first[i]:
-                if sense:
-                    end1_sense += 1
-                else:
-                    end1_antisense += 1
+            c["mapped"] += 1
+            if flag & DUPLICATE:
+                c["mapped_dup"] += 1
             else:
-                if sense:
-                    end2_sense += 1
+                c["mapped_unique"] += 1
+
+            blocks = _cigar_blocks(read)
+            aligned = sum(e - s for s, e in blocks)
+            read_length = max(read_length, aligned)
+            nm = read.get_tag("NM") if read.has_tag("NM") else 0
+
+            if flag & PAIRED and not (flag & MATE_UNMAPPED):
+                if flag & FIRST_IN_PAIR:
+                    c["total_pairs"] += 1
+                    c["end1_mapped"] += 1
+                    c["end1_mism"] += nm
+                    c["end1_bases"] += aligned
+                    c["dup_pairs"] += 1 if flag & DUPLICATE else 0
+                    if not (flag & DUPLICATE):
+                        c["unique_frags"] += 1
                 else:
-                    end2_antisense += 1
+                    c["end2_mapped"] += 1
+                    c["end2_mism"] += nm
+                    c["end2_bases"] += aligned
+            c["total_bases"] += aligned
+            c["mismatched_bases"] += nm
 
-    # ---- fragment sizes & 3' bias (from GTF exons + reads) ----------------
-    frag_sizes = _fragment_sizes(
-        n_reads,
-        b_read,
-        fc_blk,
-        fc_ex,
-        ex_f,
-        rec_paired,
-        rec_hq,
-        rec_qname,
-        rec_tlen,
-        per_read_total,
-        fragment_samples,
-    )
-    biases = _three_prime_bias(
-        b_start,
-        b_end,
-        b_read,
-        fc_ex,
-        fc_blk,
-        ex_f,
-        rec_hq,
-        do_exon,
-        gene_exons,
-        gene_info,
-        unique_gene_count,
-        bias_offset,
-        bias_window,
-        bias_gene_length,
-        detection_threshold,
-    )
+            high_q = (
+                nm <= base_mismatch
+                and (unpaired or bool(flag & PROPER_PAIR))
+                and read.mapping_quality >= mapping_quality
+            )
+            c["high_q" if high_q else "low_q"] += 1
+            c["reads_used"] += 1
+            c["alignment_blocks"] += len(blocks)
 
+            if not blocks or read.reference_name not in gtf_refs:
+                continue
+
+            ridx = len(rec_aligned)
+            rec_aligned.append(aligned)
+            rec_hq.append(high_q)
+            rec_dup.append(bool(flag & DUPLICATE))
+            rec_first.append(bool(flag & FIRST_IN_PAIR) or unpaired)
+            rec_reverse.append(bool(flag & REVERSE))
+            rec_paired.append(bool(flag & PAIRED))
+            rec_qname.append(read.query_name if high_q and flag & PAIRED else "")
+            rec_tlen.append(abs(read.template_length) if flag & PAIRED else 0)
+            b_read.extend([ridx] * len(blocks))
+            rstrand = "-" if flag & REVERSE else "+"
+            b_label.extend(
+                _block_label(read.reference_name, rstrand, use_strand) for _ in blocks
+            )
+            b_start.extend(s for s, _ in blocks)
+            b_end.extend(e for _, e in blocks)
+
+        n_reads = len(rec_aligned)
+        if len(b_start):
+            b_start = np.asarray(b_start, dtype=np.int64)
+            b_end = np.asarray(b_end, dtype=np.int64)
+            b_read = np.asarray(b_read, dtype=np.int64)
+            b_label = np.fromiter(
+                (groups.get(x, len(groups)) for x in b_label), dtype=np.uint32
+            )
+            b_len = b_end - b_start
+
+        rec_hq = np.asarray(rec_hq, dtype=bool)
+        rec_dup = np.asarray(rec_dup, dtype=bool)
+        rec_first = np.asarray(rec_first, dtype=bool)
+        rec_reverse = np.asarray(rec_reverse, dtype=bool)
+        rec_paired = np.asarray(rec_paired, dtype=bool)
+        rec_aligned = np.asarray(rec_aligned, dtype=np.int64)
+        rec_qname = np.asarray(rec_qname, dtype=object)
+        rec_tlen = np.asarray(rec_tlen, dtype=np.int64)
+
+        # ---- annotation classification (vectorized) ---------------------------
+        exonic_any = np.zeros(n_reads, dtype=bool)  # any exon overlap
+        intragenic = np.zeros(n_reads, dtype=bool)  # any gene-body overlap
+        plus = np.zeros(n_reads, dtype=bool)
+        minus = np.zeros(n_reads, dtype=bool)
+        ribosomal = np.zeros(n_reads, dtype=bool)
+
+        do_exon = np.zeros(n_reads, dtype=bool)
+        non_globin = non_globin_dup = 0
+
+        # fully-covered (exon, block) pairs, lifted to function scope so the 3'
+        # bias and fragment-size metrics can reuse them after classification
+        fc_ex = np.empty(0, dtype=np.int64)
+        fc_blk = np.empty(0, dtype=np.int64)
+
+        per_read_total = np.bincount(b_read, minlength=n_reads)
+
+        if n_reads and len(b_start):
+
+            def _overlap(feats):
+                eg, bg = feats["group"], b_label
+                if not len(eg):
+                    return np.empty(0, np.int64), np.empty(0, np.int64)
+                return overlaps(
+                    starts=feats["start"],
+                    ends=feats["end"],
+                    starts2=b_start,
+                    ends2=b_end,
+                    groups=eg,
+                    groups2=bg,
+                )
+
+            # exon overlaps
+            if len(ex_f["start"]):
+                ex_idx, blk = _overlap(ex_f)
+                if len(ex_idx):
+                    hit = b_read[blk]
+                    exonic_any[hit] = True
+                    plus[hit] |= ex_f["strand"][ex_idx] == "+"
+                    minus[hit] |= ex_f["strand"][ex_idx] == "-"
+                    ribosomal[hit] |= ex_f["ribosomal"][ex_idx]
+
+                    # a block is fully exonic when an exon covers it entirely
+                    fc = (ex_f["start"][ex_idx] <= b_start[blk]) & (
+                        ex_f["end"][ex_idx] >= b_end[blk]
+                    )
+                    if fc.any():
+                        fc_ex = ex_idx[fc]
+                        fc_blk = blk[fc]
+                        fc_read = b_read[fc_blk]
+                        # Count distinct blocks per (read, gene) without materializing
+                        # string joins over every transcript copy of a shared exon.
+
+                        ng = len(genes)
+                        keys = np.unique(fc_blk.astype(np.int64) * ng + codes[fc_ex])
+                        block, gene = np.divmod(keys, ng)
+                        pairs, counts = np.unique(
+                            b_read[block] * ng + gene, return_counts=True
+                        )
+                        rid, gid = np.divmod(pairs, ng)
+                        complete = counts == per_read_total[rid]
+                        do_exon[rid[complete]] = True
+                        keep = complete & rec_hq[rid]
+                        rid, gid = rid[keep], gid[keep]
+                        for selected, result in (
+                            (gid, gene_count),
+                            (gid[~rec_dup[rid]], unique_gene_count),
+                        ):
+                            totals = np.bincount(selected)
+                            for i in np.flatnonzero(totals):
+                                result[genes[i]] += int(totals[i])
+
+                        nong = do_exon & rec_hq
+                        nong[rid[globin[gid]]] = False
+                        non_globin = int(nong.sum())
+                        non_globin_dup = int((nong & rec_dup).sum())
+
+                        keep = (do_exon & rec_hq)[fc_read]
+                        weights = b_len[fc_blk[keep]] / rec_aligned[fc_read[keep]]
+                        totals = np.bincount(
+                            fc_ex[keep].astype(np.int64), weights=weights
+                        )
+                        for i in np.flatnonzero(totals):
+                            exon_count[ex_f["exon_id"][i]] += totals[i]
+                        del (
+                            keys,
+                            block,
+                            gene,
+                            pairs,
+                            counts,
+                            rid,
+                            gid,
+                            fc_read,
+                            weights,
+                            totals,
+                        )
+                    del ex_idx, blk, hit, fc
+
+            # gene-body overlaps (intragenic) + rRNA
+            if len(g_f["start"]):
+                gi, blk2 = _overlap(g_f)
+                if len(gi):
+                    hit2 = b_read[blk2]
+                    intragenic[hit2] = True
+                    plus[hit2] |= g_f["strand"][gi] == "+"
+                    minus[hit2] |= g_f["strand"][gi] == "-"
+                    ribosomal[hit2] |= g_f["ribosomal"][gi]
+
+        # ---- classification counts -------------------------------------------
+        exonic_ct = int(do_exon.sum())
+        intronic_ct = int((~exonic_any & intragenic).sum())
+        intergenic_ct = int((~exonic_any & ~intragenic).sum())
+        ambiguous_ct = int((exonic_any & ~do_exon).sum())
+        intragenic_ct = exonic_ct + intronic_ct
+
+        end1_sense = end1_antisense = end2_sense = end2_antisense = 0
+        if n_reads:
+            sense_ok = plus ^ minus
+            sense = rec_reverse == minus
+            end1_sense = int((sense_ok & rec_first & sense).sum())
+            end1_antisense = int((sense_ok & rec_first & ~sense).sum())
+            end2_sense = int((sense_ok & ~rec_first & sense).sum())
+            end2_antisense = int((sense_ok & ~rec_first & ~sense).sum())
+
+        # ---- fragment sizes & 3' bias (from GTF exons + reads) ----------------
+        db.executemany(
+            "INSERT INTO candidates VALUES (?,?,?)",
+            _fragment_candidates(
+                n_reads,
+                b_read,
+                fc_blk,
+                fc_ex,
+                ex_f,
+                rec_paired,
+                rec_hq,
+                rec_qname,
+                rec_tlen,
+                per_read_total,
+                fragment_samples,
+            ),
+        )
+        totals_by_read["non_globin_dup"] += non_globin_dup
+        totals_by_read["non_globin"] += non_globin
+        totals_by_read["exonic_ct"] += exonic_ct
+        totals_by_read["intronic_ct"] += intronic_ct
+        totals_by_read["intergenic_ct"] += intergenic_ct
+        totals_by_read["ambiguous_ct"] += ambiguous_ct
+        totals_by_read["intragenic_ct"] += intragenic_ct
+        totals_by_read["end1_sense"] += end1_sense
+        totals_by_read["end2_sense"] += end2_sense
+        totals_by_read["end1_antisense"] += end1_antisense
+        totals_by_read["end2_antisense"] += end2_antisense
+        totals_by_read["hq_exonic"] += int((do_exon & rec_hq).sum()) if n_reads else 0
+        totals_by_read["hq_intronic"] += (
+            int((~exonic_any & intragenic & rec_hq).sum()) if n_reads else 0
+        )
+        totals_by_read["hq_intergenic"] += (
+            int((~exonic_any & ~intragenic & rec_hq).sum()) if n_reads else 0
+        )
+        totals_by_read["hq_intragenic"] += (
+            int(((do_exon | (~exonic_any & intragenic)) & rec_hq).sum())
+            if n_reads
+            else 0
+        )
+        totals_by_read["hq_ambiguous"] += (
+            int((exonic_any & ~do_exon & rec_hq).sum()) if n_reads else 0
+        )
+        totals_by_read["rrna"] += int(ribosomal.sum())
+
+        _accumulate_windows(
+            b_start,
+            b_end,
+            b_read,
+            fc_ex,
+            fc_blk,
+            ex_f,
+            rec_hq,
+            do_exon,
+            windows,
+            lengths,
+            codes,
+            bias_offset,
+            bias_window,
+        )
+
+    # Temporary on-disk grouping keeps distant mates together without holding the BAM.
+    with bam_handle, closing(sqlite3.connect("")) as db:
+        db.execute("CREATE TABLE candidates(name TEXT, exon TEXT, size INTEGER)")
+        while True:
+            before = c["total"]
+            consume_batch(db)
+            if c["total"] - before < _BATCH:
+                break
+        frag_sizes = [
+            row[0]
+            for row in db.execute(
+                "SELECT size, MIN(rowid) FROM candidates GROUP BY name, exon "
+                "HAVING count(*)=2 ORDER BY size LIMIT ?",
+                (max(0, fragment_samples),),
+            )
+        ]
+    biases = []
+    for i, diff in windows.items():
+        if (
+            lengths[i] < bias_gene_length
+            or unique_gene_count[genes[i]] < detection_threshold
+        ):
+            continue
+        cov5, cov3 = np.median(diff[:, :-1].cumsum(axis=1), axis=1)
+        if cov5 + cov3 > 0:
+            biases.append(float(cov3 / (cov5 + cov3)))
     unique_pass = c["unique_pass"]
     mapped = c["mapped"]
 
@@ -911,40 +850,48 @@ def run_rnaseqc(
     metrics["Unique Rate of Mapped"] = _rate(c["mapped_unique"], mapped)
     metrics["Duplicate Rate of Mapped"] = _rate(c["mapped_dup"], mapped)
     metrics["Duplicate Rate of Mapped, excluding Globins"] = _rate(
-        non_globin_dup, non_globin
+        totals_by_read["non_globin_dup"], totals_by_read["non_globin"]
     )
     metrics["Base Mismatch"] = _rate(c["mismatched_bases"], c["total_bases"])
     metrics["End 1 Mapping Rate"] = 2.0 * _rate(c["end1_mapped"], unique_pass)
     metrics["End 2 Mapping Rate"] = 2.0 * _rate(c["end2_mapped"], unique_pass)
     metrics["End 1 Mismatch Rate"] = _rate(c["end1_mism"], c["end1_bases"])
     metrics["End 2 Mismatch Rate"] = _rate(c["end2_mism"], c["end2_bases"])
-    metrics["Expression Profiling Efficiency"] = _rate(exonic_ct, unique_pass)
+    metrics["Expression Profiling Efficiency"] = _rate(
+        totals_by_read["exonic_ct"], unique_pass
+    )
     metrics["High Quality Rate"] = _rate(c["high_q"], mapped)
-    metrics["Exonic Rate"] = _rate(exonic_ct, mapped)
-    metrics["Intronic Rate"] = _rate(intronic_ct, mapped)
-    metrics["Intergenic Rate"] = _rate(intergenic_ct, mapped)
-    metrics["Intragenic Rate"] = _rate(intragenic_ct, mapped)
-    metrics["Ambiguous Alignment Rate"] = _rate(ambiguous_ct, mapped)
+    metrics["Exonic Rate"] = _rate(totals_by_read["exonic_ct"], mapped)
+    metrics["Intronic Rate"] = _rate(totals_by_read["intronic_ct"], mapped)
+    metrics["Intergenic Rate"] = _rate(totals_by_read["intergenic_ct"], mapped)
+    metrics["Intragenic Rate"] = _rate(totals_by_read["intragenic_ct"], mapped)
+    metrics["Ambiguous Alignment Rate"] = _rate(totals_by_read["ambiguous_ct"], mapped)
     metrics["High Quality Exonic Rate"] = _rate(
-        int((do_exon & rec_hq).sum()) if n_reads else 0, c["high_q"]
+        totals_by_read["hq_exonic"], c["high_q"]
     )
     metrics["High Quality Intronic Rate"] = _rate(
-        int((~exonic_any & intragenic & rec_hq).sum()) if n_reads else 0, c["high_q"]
+        totals_by_read["hq_intronic"], c["high_q"]
     )
     metrics["High Quality Intergenic Rate"] = _rate(
-        int((~exonic_any & ~intragenic & rec_hq).sum()) if n_reads else 0, c["high_q"]
+        totals_by_read["hq_intergenic"], c["high_q"]
     )
     metrics["High Quality Intragenic Rate"] = _rate(
-        int(((do_exon | (~exonic_any & intragenic)) & rec_hq).sum()) if n_reads else 0,
+        totals_by_read["hq_intragenic"],
         c["high_q"],
     )
     metrics["High Quality Ambiguous Alignment Rate"] = _rate(
-        int((exonic_any & ~do_exon & rec_hq).sum()) if n_reads else 0, c["high_q"]
+        totals_by_read["hq_ambiguous"], c["high_q"]
     )
     metrics["Discard Rate"] = _rate(c["mapped"] - c["reads_used"], mapped)
-    metrics["rRNA Rate"] = _rate(int(ribosomal.sum()), mapped)
-    metrics["End 1 Sense Rate"] = _rate(end1_sense, end1_sense + end1_antisense)
-    metrics["End 2 Sense Rate"] = _rate(end2_sense, end2_sense + end2_antisense)
+    metrics["rRNA Rate"] = _rate(totals_by_read["rrna"], mapped)
+    metrics["End 1 Sense Rate"] = _rate(
+        totals_by_read["end1_sense"],
+        totals_by_read["end1_sense"] + totals_by_read["end1_antisense"],
+    )
+    metrics["End 2 Sense Rate"] = _rate(
+        totals_by_read["end2_sense"],
+        totals_by_read["end2_sense"] + totals_by_read["end2_antisense"],
+    )
     metrics["Avg. Splits per Read"] = (
         _rate(c["alignment_blocks"], mapped) - 1.0 if mapped else float("nan")
     )
@@ -984,9 +931,9 @@ def run_rnaseqc(
     metrics["Mapped Unique Reads (Raw)"] = c["mapped_unique"]
     metrics["Mapped Duplicate Reads (Raw)"] = c["mapped_dup"]
     metrics["High Quality Reads (Raw)"] = c["high_q"]
-    metrics["Exonic Reads (Raw)"] = exonic_ct
-    metrics["Intronic Reads (Raw)"] = intronic_ct
-    metrics["Intergenic Reads (Raw)"] = intergenic_ct
+    metrics["Exonic Reads (Raw)"] = totals_by_read["exonic_ct"]
+    metrics["Intronic Reads (Raw)"] = totals_by_read["intronic_ct"]
+    metrics["Intergenic Reads (Raw)"] = totals_by_read["intergenic_ct"]
 
     _write_metrics(outdir / f"{sample}.metrics.tsv", metrics)
     LOGGER.info("RNA-seq QC metrics written to %s", outdir)

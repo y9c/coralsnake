@@ -58,7 +58,9 @@ def paired_inputs(tmp_path):
     return str(gtf), str(bam)
 
 
-def test_three_prime_bias_and_fragment_size(paired_inputs, tmp_path):
+@pytest.mark.parametrize("batch_size", [1, 3, 32768])
+def test_three_prime_bias_and_fragment_size(paired_inputs, tmp_path, monkeypatch, batch_size):
+    monkeypatch.setattr("coralsnake.rnaseqc._BATCH", batch_size)
     gtf, bam = paired_inputs
     outdir = tmp_path / "out"
     m = run_rnaseqc(
@@ -111,3 +113,19 @@ def test_no_fragment_hist_when_no_pairs(tmp_path):
     # short gene (< 600) -> no bias; no pairs -> no fragment metrics
     assert "Genes used in 3' bias" not in m
     assert "Average Fragment Length" not in m
+
+
+@pytest.mark.parametrize("same_exon", [True, False])
+def test_shared_transcript_blocks(paired_inputs, tmp_path, same_exon):
+    _, bam = paired_inputs
+    gtf = tmp_path / "shared.gtf"
+    exon = GTF.splitlines()[1].rstrip(";")
+    gtf.write_text(
+        GTF.splitlines()[0] + "\n"
+        + exon + '; exon_id "E1";\n'
+        + exon.replace("T3", "T4") + ('; exon_id "E1";\n' if same_exon else '; exon_id "E2";\n')
+    )
+    out = tmp_path / "shared"
+    metrics = run_rnaseqc(bam, str(gtf), str(out), sample="pe", mapping_quality=0)
+    assert (out / "pe.gene_reads.tsv").read_text().splitlines()[1].split("\t")[-1] == "6"
+    assert ("Average Fragment Length" in metrics) == same_exon
