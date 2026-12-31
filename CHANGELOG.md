@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2]
+
+- Parallelize RNA QC for indexed BAMs with `qc --threads`. Workers scan disjoint record ranges and reconcile mates across range boundaries before estimating fragment sizes. The default remains one worker.
+
 ## [0.4.1]
 
 - Reuse decoded CIGAR operations during transcript projection and skip exon traversal for contiguous single-exon matches.
