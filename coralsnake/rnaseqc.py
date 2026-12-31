@@ -34,8 +34,11 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from itertools import islice
+import struct
+import tempfile
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -445,6 +448,82 @@ def _accumulate_windows(
 # ---------------------------------------------------------------------------
 
 
+def _bam_ranges(bam, threads):
+    """Choose record boundaries from the linear BAI index, by compressed size."""
+    path = Path(bam)
+    if threads < 2 or path.suffix.lower() != ".bam" or not path.is_file():
+        return []
+    index = next(
+        (p for p in (Path(str(bam) + ".bai"), path.with_suffix(".bai")) if p.is_file()), None
+    )
+    if index is None or index.stat().st_mtime_ns + 2_000_000_000 < path.stat().st_mtime_ns:
+        return []
+    offsets = set()
+    with index.open("rb") as raw:
+        if raw.read(4) != b"BAI\x01":
+            return []
+
+        def count():
+            return struct.unpack("<I", raw.read(4))[0]
+
+        for _ in range(count()):
+            for _ in range(count()):
+                raw.seek(4, 1)
+                raw.seek(16 * count(), 1)
+            for (v,) in struct.iter_unpack("<Q", raw.read(8 * count())):
+                if v:
+                    offsets.add(v)
+    with pysam.AlignmentFile(bam, "rb") as inp:
+        first = inp.tell()
+    end = path.stat().st_size << 16
+    if not offsets or min(offsets) < first or max(offsets) >= end:
+        return []
+    points = sorted(offsets)
+    from bisect import bisect_left
+
+    cuts = [first]
+    for i in range(1, threads):
+        j = bisect_left(points, first + (end - first) * i // threads)
+        if j < len(points) and points[j] > cuts[-1]:
+            cuts.append(points[j])
+    return list(zip(cuts, cuts[1:] + [None])) if len(cuts) > 1 else []
+
+
+def _bounded_reads(handle, stop):
+    if stop is None:
+        yield from handle
+        return
+    while handle.tell() < stop:
+        yield next(handle)
+    if handle.tell() != stop:
+        raise ValueError("BAM index does not point to a record boundary")
+
+
+def _partial(options):
+    return run_rnaseqc(**options)
+
+
+def _merge_fragments(paths, limit):
+    # The two mates can fall in different ranges. Group only after combining
+    # candidates, keeping the original BAM order for resolving ties.
+    db = sqlite3.connect("")
+    try:
+        queries = []
+        for i, path in enumerate(paths):
+            db.execute(f"ATTACH DATABASE ? AS part{i}", (str(path),))
+            queries.append(f"SELECT name,exon,size FROM part{i}.candidates")
+        union = " UNION ALL ".join(queries)
+        return [
+            r[0]
+            for r in db.execute(
+                f"SELECT size FROM ({union}) GROUP BY name,exon HAVING count(*)=2 ORDER BY size LIMIT ?",
+                (limit,),
+            )
+        ]
+    finally:
+        db.close()
+
+
 def run_rnaseqc(
     bam: str,
     gtf: str,
@@ -460,6 +539,8 @@ def run_rnaseqc(
     bias_window: int = 100,
     bias_gene_length: int = 600,
     fragment_samples: int = 1_000_000,
+    threads: int = 1,
+    _part=None,
 ):
     """Run the core RNA-seq QC metrics on a genome-aligned BAM + GTF.
 
@@ -481,6 +562,7 @@ def run_rnaseqc(
     bias_offset : 3' bias offset into the gene (bp) from each end.
     bias_window : 3' bias window size (bp) at each end.
     bias_gene_length : minimum exon-total gene length (bp) for 3' bias.
+    threads : maximum BAM scan workers (up to eight, requires BAI).
     fragment_samples : max number of fragment-size samples to collect (from
         pairs aligning to the same exon).
 
@@ -488,6 +570,9 @@ def run_rnaseqc(
     -------
     dict of ``{metric_name: value}`` (also written to ``metrics.tsv``).
     """
+    if threads < 1:
+        raise ValueError("threads must be positive")
+    ranges = _bam_ranges(bam, min(threads, 8)) if _part is None else []
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     if sample is None:
@@ -591,7 +676,7 @@ def run_rnaseqc(
         tid_group_plus = tid_group_minus = None
     is_rf = strand_mode == "rf"
 
-    def consume_batch(db):
+    def consume_batch(records):
         nonlocal read_length
         # per-read records for the deferred annotation classification
         rec_aligned: list[int] = []  # aligned bases (M/=,X)
@@ -640,7 +725,7 @@ def run_rnaseqc(
         _tid_m = tid_group_minus
         _n_refs = len(ref_names)
 
-        for read in islice(bam_handle, _BATCH):
+        for read in islice(records, _BATCH):
             flag = read.flag
             c_total += 1
 
@@ -1052,25 +1137,94 @@ def run_rnaseqc(
     matched_frags: dict[tuple[str, str], int] = {}
     spill_db: list[sqlite3.Connection | None] = [None]
     try:
-        with bam_handle:
-            while True:
-                before = c["total"]
-                consume_batch(None)
-                if c["total"] - before < _BATCH:
-                    break
-        if not need_frags:
-            frag_sizes = []
-        elif spill_db[0] is not None:
-            frag_sizes = [
-                row[0]
-                for row in spill_db[0].execute(
-                    "SELECT size, MIN(rowid) FROM candidates GROUP BY name, exon "
-                    "HAVING count(*)=2 ORDER BY size LIMIT ?",
-                    (max(0, fragment_samples),),
+        if ranges:
+            bam_handle.close()
+            with tempfile.TemporaryDirectory(prefix="coralsnake-qc-") as tmp:
+                parts = [
+                    (start, stop, str(Path(tmp) / f"{i}.db"))
+                    for i, (start, stop) in enumerate(ranges)
+                ]
+                options = [
+                    dict(
+                        bam=bam,
+                        gtf=gtf,
+                        outdir=outdir,
+                        unpaired=unpaired,
+                        mapping_quality=mapping_quality,
+                        base_mismatch=base_mismatch,
+                        stranded=stranded,
+                        bias_offset=bias_offset,
+                        bias_window=bias_window,
+                        fragment_samples=fragment_samples,
+                        _part=part,
+                    )
+                    for part in parts
+                ]
+                with ProcessPoolExecutor(max_workers=len(parts)) as pool:
+                    for length, partial in pool.map(_partial, options):
+                        read_length = max(length, read_length)
+                        for dest, values in zip(
+                            (
+                                c,
+                                totals_by_read,
+                                gene_count,
+                                unique_gene_count,
+                                exon_count,
+                                windows,
+                            ),
+                            partial,
+                            strict=True,
+                        ):
+                            for key, value in values.items():
+                                dest[key] += value
+                frag_sizes = (
+                    _merge_fragments([p[2] for p in parts], fragment_samples)
+                    if need_frags
+                    else []
                 )
-            ]
         else:
-            frag_sizes = sorted(matched_frags.values())[: max(0, fragment_samples)]
+            with bam_handle:
+                records = bam_handle
+                if _part is not None:
+                    start, stop, db_path = _part
+                    bam_handle.seek(start)
+                    records = _bounded_reads(bam_handle, stop)
+                    if need_frags:
+                        db = spill_db[0] = sqlite3.connect(db_path)
+                        db.execute("PRAGMA synchronous=OFF")
+                        db.execute("PRAGMA journal_mode=OFF")
+                        db.execute(
+                            "CREATE TABLE candidates(name TEXT, exon TEXT, size INTEGER)"
+                        )
+                while True:
+                    before = c["total"]
+                    consume_batch(records)
+                    if c["total"] - before < _BATCH:
+                        break
+            if _part is not None:
+                if spill_db[0] is not None:
+                    spill_db[0].commit()
+                return read_length, (
+                    c,
+                    dict(totals_by_read),
+                    dict(gene_count),
+                    dict(unique_gene_count),
+                    dict(exon_count),
+                    dict(windows),
+                )
+            if not need_frags:
+                frag_sizes = []
+            elif spill_db[0] is not None:
+                frag_sizes = [
+                    row[0]
+                    for row in spill_db[0].execute(
+                        "SELECT size, MIN(rowid) FROM candidates GROUP BY name, exon "
+                        "HAVING count(*)=2 ORDER BY size LIMIT ?",
+                        (max(0, fragment_samples),),
+                    )
+                ]
+            else:
+                frag_sizes = sorted(matched_frags.values())[: max(0, fragment_samples)]
     finally:
         if spill_db[0] is not None:
             spill_db[0].close()

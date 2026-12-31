@@ -1838,7 +1838,15 @@ def logo(motifs, input_file, output_file, weights, t2u, to2bit, normed, matrix_f
     is_flag=True,
     help="Do not write the gene/exon count tables.",
 )
+@click.option(
+    "--threads",
+    type=click.IntRange(min=1),
+    default=1,
+    show_default=True,
+    help="QC workers for indexed BAMs (up to eight).",
+)
 def qc(
+    threads,
     bam,
     gtf,
     outdir,
@@ -1883,6 +1891,7 @@ def qc(
             bias_gene_length=bias_gene_length,
             fragment_samples=fragment_samples,
             write_counts=not write_counts,
+            threads=threads,
         )
     except ValueError as e:
         raise click.ClickException(str(e))

@@ -121,11 +121,66 @@ def test_shared_transcript_blocks(paired_inputs, tmp_path, same_exon):
     gtf = tmp_path / "shared.gtf"
     exon = GTF.splitlines()[1].rstrip(";")
     gtf.write_text(
-        GTF.splitlines()[0] + "\n"
-        + exon + '; exon_id "E1";\n'
-        + exon.replace("T3", "T4") + ('; exon_id "E1";\n' if same_exon else '; exon_id "E2";\n')
+        GTF.splitlines()[0]
+        + "\n"
+        + exon
+        + '; exon_id "E1";\n'
+        + exon.replace("T3", "T4")
+        + ('; exon_id "E1";\n' if same_exon else '; exon_id "E2";\n')
     )
     out = tmp_path / "shared"
     metrics = run_rnaseqc(bam, str(gtf), str(out), sample="pe", mapping_quality=0)
-    assert (out / "pe.gene_reads.tsv").read_text().splitlines()[1].split("\t")[-1] == "6"
+    assert (out / "pe.gene_reads.tsv").read_text().splitlines()[1].split("\t")[
+        -1
+    ] == "6"
     assert ("Average Fragment Length" in metrics) == same_exon
+
+
+def test_parallel_qc_preserves_split_mates(paired_inputs, tmp_path, monkeypatch):
+    gtf, bam = paired_inputs
+    with pysam.AlignmentFile(bam, "rb") as handle:
+        first = handle.tell()
+        for _ in range(3):
+            next(handle)
+        mid = handle.tell()
+
+    def run(n):
+        out = tmp_path / f"qc{n}"
+        run_rnaseqc(bam, gtf, str(out), sample="pe", mapping_quality=0, threads=n)
+        return {p.name: p.read_bytes() for p in out.iterdir()}
+
+    expected = run(1)
+    monkeypatch.setattr(
+        "coralsnake.rnaseqc._bam_ranges", lambda *_: [(first, mid), (mid, None)]
+    )
+    assert run(2) == expected
+
+
+def test_indexed_ranges_cover_tail_once(tmp_path):
+    from coralsnake.rnaseqc import _bam_ranges, _bounded_reads
+
+    path = tmp_path / "many.bam"
+    with pysam.AlignmentFile(
+        path, "wb", reference_names=["chr1"], reference_lengths=[2000000]
+    ) as out:
+        for i in range(30000):
+            r = pysam.AlignedSegment(out.header)
+            r.query_name = str(i)
+            r.query_sequence = "A" * 50
+            r.reference_id = 0
+            r.reference_start = i * 60
+            r.cigarstring = "50M"
+            out.write(r)
+        r = pysam.AlignedSegment(out.header)
+        r.flag = 4
+        r.query_name = "tail"
+        out.write(r)
+    pysam.index(str(path))
+    ranges = _bam_ranges(path, 4)
+    assert len(ranges) > 1
+    names = []
+    with pysam.AlignmentFile(path) as f:
+        for start, end in ranges:
+            f.seek(start)
+            names.extend(r.query_name for r in _bounded_reads(f, end))
+    assert names == [str(i) for i in range(30000)] + ["tail"]
